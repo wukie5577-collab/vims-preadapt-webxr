@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>短时 Pre-adaptation 晕动实验</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0f1115;--card:#181b22;--ink:#e8eaee;--mute:#9aa1ad;--acc:#4fb3e8;--warn:#ff7a1a;--line:#2a2f3a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+#setup{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:24px;margin:0 0 4px}
+h2{font-size:17px;margin:0 0 10px;color:var(--acc)}
+.sub{color:var(--mute);margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.row{display:grid;grid-template-columns:1fr 120px;gap:8px;align-items:center;padding:3px 0}
+.row label{color:var(--ink)}
+.row small{display:block;color:var(--mute);font-size:12px}
+input,select{width:100%;background:#0c0e12;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font:inherit}
+input[type=checkbox]{width:22px;height:22px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+button{background:var(--acc);color:#04121c;border:0;border-radius:8px;padding:12px 18px;font:600 15px system-ui,sans-serif;cursor:pointer;min-height:44px}
+button.sec{background:#2a2f3a;color:var(--ink)}
+button.warn{background:var(--warn)}
+button:disabled{opacity:.4;cursor:default}
+#status{padding:10px 12px;border-radius:8px;background:#11202b;color:#bfe4f7;margin:8px 0;white-space:pre-wrap}
+table.ssq{width:100%;border-collapse:collapse;font-size:14px}
+table.ssq td{padding:4px 2px;border-bottom:1px solid var(--line)}
+table.ssq td:first-child{width:46%}
+table.ssq label{margin-right:8px;white-space:nowrap}
+#c3d{position:fixed;inset:0;width:100%;height:100%;display:none;background:#000}
+body.running #setup{display:none}
+body.running #c3d{display:block}
+#hud{position:fixed;left:10px;bottom:10px;color:#888;font:12px monospace;display:none;z-index:2}
+body.running #hud{display:block}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;background:#2a2f3a;color:var(--ink);font-size:13px}
+</style>
+</head>
+<body>
+<div id="setup">
+  <h1>短时 Pre-adaptation 晕动实验</h1>
+  <p class="sub">每个 trial：黑屏 → 3 s 适应刺激（dots / 注视点）→ 5 s 致晕飞行 → FMS 打分。一次 session 只跑一个条件。</p>
+  <div id="status">正在检查 WebXR 支持…</div>
+  <div class="btns">
+    <button id="btnVR" disabled>进入 VR 开始实验</button>
+    <button id="btnDesk" class="sec">桌面测试（不戴头显）</button>
+    <button id="btnDots" class="sec">预览 dots</button>
+    <button id="btnPreview" class="sec">只预览 5 s 飞行</button>
+    <button id="btnReset" class="sec">恢复默认参数</button>
+  </div>
+  <div id="resultBox" class="card" style="display:none;margin-bottom:14px">
+    <h2>本次结果</h2>
+    <div id="resultText"></div>
+    <div class="btns">
+      <button id="dlTrials">下载 trials.csv</button>
+      <button id="dlFrames" class="sec">下载 frames.csv</button>
+      <button id="dlEvents" class="sec">下载 events.csv</button>
+      <button id="dlMeta" class="sec">下载 session.json</button>
+    </div>
+  </div>
+  <div class="grid" id="paramGrid"></div>
+  <div class="grid" style="margin-top:14px">
+    <div class="card"><h2>SSQ 前测（进入 VR 前）</h2><div id="ssqPre"></div></div>
+    <div class="card"><h2>SSQ 后测（session 结束后）</h2><div id="ssqPost"></div></div>
+  </div>
+</div>
+<canvas id="c3d"></canvas>
+<div id="hud"></div>
+
+<script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

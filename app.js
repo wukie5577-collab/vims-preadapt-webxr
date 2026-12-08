@@ -1,0 +1,801 @@
+// 短时 Pre-adaptation 晕动实验 (WebXR, three.js r160)
+// Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
+import * as THREE from 'three';
+
+const VERSION = '1.0.0';
+
+// ------------------------------------------------------------------ 参数
+// [key, label, default, type, help, group]
+const SCHEMA = [
+  ['pid', '被试 ID', 'P01', 'text', '', '被试 / Session'],
+  ['pnum', '被试编号（拉丁方用）', 1, 'int', '从 1 开始', '被试 / Session'],
+  ['session', '第几次 session', 1, 'int', '从 1 开始', '被试 / Session'],
+  ['condMode', '条件分配', 'latin', ['latin:拉丁方自动', 'manual:手动'], '', '被试 / Session'],
+  ['cond', '手动条件', 'Approaching', ['NoAdapt:无适应(注视点)', 'StaticDots:静止 dots', 'Approaching:靠近 dots', 'Receding:远离 dots'], '仅在“手动”时使用', '被试 / Session'],
+  ['includeStatic', '包含静止 dots 条件（4 条件）', true, 'bool', '不勾选则 3 条件', '被试 / Session'],
+  ['nTrials', 'Trial 数', 20, 'int', '', '被试 / Session'],
+  ['stopFms', '停止阈值 FMS ≥', 15, 'int', '达到即结束 session', '被试 / Session'],
+  ['maeProbes', 'MAE 检验 trial 数', 0, 'int', '主 trial 后；0 = 不做', '被试 / Session'],
+
+  ['preBlank', '适应前黑屏 (s)', 0.5, 'num', '', '时间'],
+  ['adaptDur', '适应刺激时长 (s)', 3, 'num', '', '时间'],
+  ['flightDur', '飞行时长 (s)', 5, 'num', '', '时间'],
+  ['postBlank', '飞行后黑屏 (s)', 0.2, 'num', '', '时间'],
+  ['iti', 'ITI (s)', 1.0, 'num', '', '时间'],
+  ['ratingTimeout', '打分超时 (s)', 15, 'num', '0 = 不超时', '时间'],
+  ['fmsStartPrev', 'FMS 起始值 = 上次评分', true, 'bool', '不勾选则每次从 0', '时间'],
+  ['maeTestDur', 'MAE 检验静止点时长 (s)', 1, 'num', '', '时间'],
+
+  ['nDots', '点数', 100, 'int', '', 'Dots（论文参数）'],
+  ['rMin', '最近距离 rMin (m)', 3, 'num', '', 'Dots（论文参数）'],
+  ['rMax', '最远距离 rMax (m)', 8, 'num', '', 'Dots（论文参数）'],
+  ['cone', '圆锥半角 (°)', 40, 'num', '', 'Dots（论文参数）'],
+  ['exclusion', '中央排除半角 (°)', 0, 'num', '0 = full；>0 = peripheral', 'Dots（论文参数）'],
+  ['sizeMin', '最小视角 (°)', 0.10, 'num', '生成时', 'Dots（论文参数）'],
+  ['sizeMax', '最大视角 (°)', 0.20, 'num', '生成时', 'Dots（论文参数）'],
+  ['sizeJit', '大小随机 ±', 0.20, 'num', '0.2 = ±20%', 'Dots（论文参数）'],
+  ['dotSpeed', '点径向速度 (m/s)', 6, 'num', '论文中 = V0', 'Dots（论文参数）'],
+  ['envT', '透明度包络周期 T (s)', 3, 'num', 'sin² 包络', 'Dots（论文参数）'],
+  ['gateN', '每 N 帧显示 1 帧', 3, 'int', '论文 = 3；1 = 连续', 'Dots（论文参数）'],
+  ['deskDotScale', '桌面模式点放大倍数', 15, 'num', '仅桌面测试；VR 中始终用论文大小', 'Dots（论文参数）'],
+  ['fixSize', '注视十字大小 (°)', 3, 'num', '无适应条件', 'Dots（论文参数）'],
+  ['nearRespawn', '靠近重生距离 (m)', 0.5, 'num', '', 'Dots（论文参数）'],
+  ['farRespawn', '远离重生距离 (m)', 12, 'num', '', 'Dots（论文参数）'],
+
+  ['speed', '基础前进速度 (m/s)', 12, 'num', '越快光流越强', '致晕飞行'],
+  ['speedOscA', '速度波动幅度（比例）', 0.35, 'num', '0.35 = ±35%', '致晕飞行'],
+  ['speedOscF', '速度波动频率 (Hz)', 0.5, 'num', '', '致晕飞行'],
+  ['pulseDv', '加速脉冲 Δv (m/s)', 8, 'num', '0 = 无', '致晕飞行'],
+  ['pulseTimes', '脉冲时刻 (s)', '1.5,3.5', 'text', '逗号分隔', '致晕飞行'],
+  ['pulseW', '脉冲宽度 (s)', 0.35, 'num', '', '致晕飞行'],
+  ['rollA', 'Roll 幅度 (°)', 15, 'num', '', '致晕飞行'],
+  ['rollF', 'Roll 频率 (Hz)', 0.2, 'num', '0.1–0.3 Hz 最致晕', '致晕飞行'],
+  ['yawA', 'Yaw 幅度 (°)', 10, 'num', '', '致晕飞行'],
+  ['yawF', 'Yaw 频率 (Hz)', 0.2, 'num', '', '致晕飞行'],
+  ['pitchA', 'Pitch 幅度 (°)', 5, 'num', '', '致晕飞行'],
+  ['pitchF', 'Pitch 频率 (Hz)', 0.25, 'num', '', '致晕飞行'],
+  ['bobA', '上下颠簸 (m)', 0.06, 'num', '', '致晕飞行'],
+  ['bobF', '颠簸频率 (Hz)', 1.6, 'num', '1–2 Hz', '致晕飞行'],
+  ['swayA', '左右摆动 (m)', 0.25, 'num', '', '致晕飞行'],
+  ['swayF', '摆动频率 (Hz)', 0.3, 'num', '', '致晕飞行'],
+  ['jitPos', '镜头抖动位置 (m)', 0.02, 'num', '', '致晕飞行'],
+  ['jitRot', '镜头抖动角度 (°)', 0.8, 'num', '', '致晕飞行'],
+  ['jitF', '抖动基频 (Hz)', 6, 'num', '', '致晕飞行'],
+  ['rampIn', '振荡淡入 (s)', 0.2, 'num', '0 = 突然开始', '致晕飞行'],
+
+  ['tunnelR', '隧道半径 (m)', 3, 'num', '越窄光流越强', '场景'],
+  ['bend', '路径弯曲 (m / 20 m)', 6, 'num', '0 = 直线', '场景'],
+  ['nSegments', '不同路段数', 6, 'int', '每个 trial 按顺序轮换', '场景'],
+  ['seed', '随机种子', 1, 'int', '所有条件相同', '场景'],
+  ['ringEvery', '光环间距 (m)', 6, 'num', '', '场景'],
+  ['fogFar', '雾远端 (m)', 90, 'num', '', '场景'],
+  ['fps', '目标帧率 (Hz)', 90, 'int', 'Quest 3: 72/90/120', '场景'],
+];
+const DEFAULTS = Object.fromEntries(SCHEMA.map(s => [s[0], s[2]]));
+const LS_KEY = 'preadapt_params_v2';
+let P = loadParams();
+
+function loadParams() {
+  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(LS_KEY) || '{}') }; }
+  catch { return { ...DEFAULTS }; }
+}
+function saveParams() { try { localStorage.setItem(LS_KEY, JSON.stringify(P)); } catch {} }
+
+function buildForm() {
+  const grid = document.getElementById('paramGrid');
+  const groups = {};
+  for (const s of SCHEMA) (groups[s[5]] ||= []).push(s);
+  grid.innerHTML = '';
+  for (const [g, items] of Object.entries(groups)) {
+    const card = document.createElement('div'); card.className = 'card';
+    const h = document.createElement('h2'); h.textContent = g; card.appendChild(h);
+    for (const [key, label, , type, help] of items) {
+      const row = document.createElement('div'); row.className = 'row';
+      const lab = document.createElement('label'); lab.htmlFor = 'p_' + key; lab.textContent = label;
+      if (help) { const sm = document.createElement('small'); sm.textContent = help; lab.appendChild(sm); }
+      let inp;
+      if (Array.isArray(type)) {
+        inp = document.createElement('select');
+        for (const o of type) { const [v, t] = o.split(':'); const op = document.createElement('option'); op.value = v; op.textContent = t; inp.appendChild(op); }
+        inp.value = P[key];
+      } else {
+        inp = document.createElement('input');
+        if (type === 'bool') { inp.type = 'checkbox'; inp.checked = !!P[key]; }
+        else { inp.type = type === 'text' ? 'text' : 'number'; if (type !== 'text') inp.step = 'any'; inp.value = P[key]; }
+      }
+      inp.id = 'p_' + key;
+      inp.addEventListener('change', () => {
+        if (type === 'bool') P[key] = inp.checked;
+        else if (type === 'int') P[key] = parseInt(inp.value, 10) || 0;
+        else if (type === 'num') P[key] = parseFloat(inp.value) || 0;
+        else P[key] = inp.value;
+        saveParams(); updateStatus();
+      });
+      row.appendChild(lab); row.appendChild(inp); card.appendChild(row);
+    }
+    grid.appendChild(card);
+  }
+}
+
+// ------------------------------------------------------------------ 条件 / 拉丁方
+const CONDS4 = ['NoAdapt', 'StaticDots', 'Approaching', 'Receding'];
+const CONDS3 = ['NoAdapt', 'Approaching', 'Receding'];
+const WILLIAMS4 = [[0, 1, 3, 2], [1, 2, 0, 3], [2, 3, 1, 0], [3, 0, 2, 1]];
+const PERM3 = [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1], [2, 1, 0], [1, 0, 2]];
+const COND_CN = { NoAdapt: '无适应（注视点）', StaticDots: '静止 dots', Approaching: '靠近 dots', Receding: '远离 dots' };
+function activeCondition() {
+  if (P.condMode === 'manual') return P.cond;
+  const p = Math.max(1, P.pnum) - 1, s = Math.max(1, P.session) - 1;
+  if (P.includeStatic) return CONDS4[WILLIAMS4[p % 4][s % 4]];
+  return CONDS3[PERM3[p % 6][s % 3]];
+}
+
+// ------------------------------------------------------------------ SSQ
+const SSQ_ITEMS = [
+  ['一般不适 General discomfort', 'NO'], ['疲劳 Fatigue', 'O'], ['头痛 Headache', 'O'], ['眼疲劳 Eyestrain', 'O'],
+  ['难以聚焦 Difficulty focusing', 'OD'], ['唾液增多 Increased salivation', 'N'], ['出汗 Sweating', 'N'],
+  ['恶心 Nausea', 'ND'], ['难以集中注意力 Difficulty concentrating', 'NO'], ['头胀 Fullness of head', 'D'],
+  ['视物模糊 Blurred vision', 'OD'], ['睁眼头晕 Dizzy (eyes open)', 'D'], ['闭眼头晕 Dizzy (eyes closed)', 'D'],
+  ['眩晕 Vertigo', 'D'], ['胃部不适感 Stomach awareness', 'N'], ['打嗝 Burping', 'N'],
+];
+const SSQ_LEVELS = ['无', '轻', '中', '重'];
+function buildSSQ(id) {
+  const box = document.getElementById(id);
+  const t = document.createElement('table'); t.className = 'ssq';
+  SSQ_ITEMS.forEach(([name], i) => {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td'); td1.textContent = (i + 1) + '. ' + name;
+    const td2 = document.createElement('td');
+    SSQ_LEVELS.forEach((lv, v) => {
+      const lab = document.createElement('label');
+      const r = document.createElement('input'); r.type = 'radio'; r.name = id + '_' + i; r.value = v; r.style.width = 'auto';
+      lab.appendChild(r); lab.append(' ' + v + lv); td2.appendChild(lab);
+    });
+    tr.appendChild(td1); tr.appendChild(td2); t.appendChild(tr);
+  });
+  box.appendChild(t);
+  const out = document.createElement('div'); out.className = 'pill'; out.id = id + '_score'; out.style.marginTop = '8px';
+  box.appendChild(out);
+  box.addEventListener('change', () => { out.textContent = fmtSSQ(readSSQ(id)); });
+  out.textContent = fmtSSQ(readSSQ(id));
+}
+function readSSQ(id) {
+  const items = SSQ_ITEMS.map((_, i) => {
+    const r = document.querySelector(`input[name="${id}_${i}"]:checked`);
+    return r ? +r.value : null;
+  });
+  const complete = items.every(v => v !== null);
+  let n = 0, o = 0, d = 0;
+  items.forEach((v, i) => { const k = SSQ_ITEMS[i][1]; v = v || 0; if (k.includes('N')) n += v; if (k.includes('O')) o += v; if (k.includes('D')) d += v; });
+  return { items, complete, N: n * 9.54, O: o * 7.58, D: d * 13.92, TS: (n + o + d) * 3.74 };
+}
+function fmtSSQ(s) {
+  return (s.complete ? '' : '（未填完）') + `N ${s.N.toFixed(2)} · O ${s.O.toFixed(2)} · D ${s.D.toFixed(2)} · TS ${s.TS.toFixed(2)}`;
+}
+
+// ------------------------------------------------------------------ 随机数
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ------------------------------------------------------------------ three.js 基础
+const canvas = document.getElementById('c3d');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+const camera = new THREE.PerspectiveCamera(90, 1, 0.05, 400);
+const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+const world = new THREE.Group(); scene.add(world);
+function onResize() { const w = window.innerWidth, h = window.innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+window.addEventListener('resize', onResize); onResize();
+
+// ------------------------------------------------------------------ 隧道场景
+let curve = null, curveLen = 0, segStarts = [];
+function checkerTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const n = 8, s = 256 / n;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    g.fillStyle = (x + y) % 2 ? '#f2f2f2' : '#151515'; g.fillRect(x * s, y * s, s, s);
+  }
+  g.fillStyle = '#e23b2e'; g.fillRect(0, 0, 256, 10);
+  g.fillStyle = '#2e7de2'; g.fillRect(0, 128, 256, 10);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function buildWorld() {
+  world.clear();
+  const rnd = mulberry32(P.seed * 7919 + 13);
+  const pts = []; const step = 20;
+  const nSeg = Math.max(1, P.nSegments);
+  const segSpacing = 160;
+  const totalLen = 120 + nSeg * segSpacing + 300;
+  const nPts = Math.ceil(totalLen / step) + 2;
+  let x = 0, y = 0;
+  for (let i = 0; i < nPts; i++) {
+    if (i > 2) { x += (rnd() * 2 - 1) * P.bend; y += (rnd() * 2 - 1) * P.bend * 0.5; x *= 0.85; y *= 0.85; }
+    pts.push(new THREE.Vector3(x, y, -i * step));
+  }
+  curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5);
+  curve.arcLengthDivisions = nPts * 40;
+  curveLen = curve.getLength();
+  segStarts = Array.from({ length: nSeg }, (_, k) => 120 + k * segSpacing);
+
+  const tex = checkerTexture();
+  tex.repeat.set(Math.round(curveLen / 4), 6);
+  const tube = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, Math.round(curveLen * 1.5), P.tunnelR, 24, false),
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide })
+  );
+  world.add(tube);
+
+  // 光环
+  const nRings = Math.floor(curveLen / Math.max(1, P.ringEvery));
+  const ringGeo = new THREE.TorusGeometry(P.tunnelR * 0.93, 0.07, 6, 32);
+  const rings = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), nRings);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+  const palette = [0xffd23f, 0x3fe0ff, 0xff4f8b];
+  for (let i = 0; i < nRings; i++) {
+    const u = (i * P.ringEvery) / curveLen;
+    const p = curve.getPointAt(u), tg = curve.getTangentAt(u);
+    q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tg);
+    m.compose(p, q, new THREE.Vector3(1, 1, 1));
+    rings.setMatrixAt(i, m); rings.setColorAt(i, col.setHex(palette[i % 3]));
+  }
+  world.add(rings);
+
+  // 漂浮方块（视差）
+  const nBox = Math.floor(curveLen / 2);
+  const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.35, 0.35, 0.35), new THREE.MeshBasicMaterial({ color: 0xffffff }), nBox);
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < nBox; i++) {
+    const u = rnd();
+    const p = curve.getPointAt(u), tg = curve.getTangentAt(u);
+    const side = new THREE.Vector3().crossVectors(tg, up).normalize();
+    const up2 = new THREE.Vector3().crossVectors(side, tg).normalize();
+    const a = rnd() * Math.PI * 2, r = P.tunnelR * (0.55 + 0.35 * rnd());
+    p.addScaledVector(side, Math.cos(a) * r).addScaledVector(up2, Math.sin(a) * r);
+    q.setFromEuler(new THREE.Euler(rnd() * 6, rnd() * 6, rnd() * 6));
+    const s = 0.6 + rnd() * 1.2;
+    m.compose(p, q, new THREE.Vector3(s, s, s));
+    boxes.setMatrixAt(i, m); boxes.setColorAt(i, col.setHSL(rnd(), 0.8, 0.55));
+  }
+  world.add(boxes);
+  scene.fog = new THREE.Fog(0x000000, P.fogFar * 0.25, P.fogFar);
+  world.visible = false;
+}
+
+// 路径位姿
+const _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
+function pathPose(s, outPos, outQuat) {
+  const u = THREE.MathUtils.clamp(s / curveLen, 0, 0.999);
+  curve.getPointAt(u, outPos);
+  const tg = curve.getTangentAt(u);
+  _m.lookAt(outPos, outPos.clone().add(tg), _up);
+  outQuat.setFromRotationMatrix(_m);
+}
+
+// ------------------------------------------------------------------ 致晕飞行
+const flight = { active: false, t: 0, s: 0, s0: 0, seg: 0, v: 0, roll: 0, yaw: 0, pitch: 0 };
+const _pp = new THREE.Vector3(), _pq = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _q2 = new THREE.Quaternion();
+const TAU = Math.PI * 2, D2R = Math.PI / 180;
+function pulseTimes() { return String(P.pulseTimes).split(/[,，\s]+/).map(Number).filter(v => isFinite(v)); }
+function placeRigAtSegment(seg) {
+  flight.seg = seg; flight.s0 = segStarts[seg % segStarts.length]; flight.s = 0; flight.t = 0;
+  pathPose(flight.s0, _pp, _pq);
+  rig.position.copy(_pp); rig.quaternion.copy(_pq);
+}
+function speedAt(t) {
+  let v = P.speed * (1 + P.speedOscA * Math.sin(TAU * P.speedOscF * t));
+  for (const tk of pulseTimes()) v += P.pulseDv * Math.exp(-(((t - tk) / Math.max(0.01, P.pulseW)) ** 2));
+  return Math.max(0, v);
+}
+function noise3(t, f, k) { // 可复现的伪噪声（3 个不可公约正弦和）
+  return (Math.sin(TAU * f * t + k) + Math.sin(TAU * f * 1.618 * t + 2.1 * k) * 0.6 + Math.sin(TAU * f * 2.718 * t + 3.7 * k) * 0.4) / 2;
+}
+function updateFlight(dt) {
+  const t = flight.t;
+  flight.v = speedAt(t);
+  flight.s += flight.v * dt;
+  const ramp = P.rampIn > 0 ? Math.min(1, t / P.rampIn) : 1;
+  flight.roll = P.rollA * Math.sin(TAU * P.rollF * t) * ramp;
+  flight.yaw = P.yawA * Math.sin(TAU * P.yawF * t) * ramp;
+  flight.pitch = P.pitchA * Math.sin(TAU * P.pitchF * t) * ramp;
+  const jr = P.jitRot * ramp, jp = P.jitPos * ramp;
+  pathPose(flight.s0 + flight.s, _pp, _pq);
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(_pq);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(_pq);
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(_pq);
+  _pp.addScaledVector(right, P.swayA * Math.sin(TAU * P.swayF * t) * ramp + jp * noise3(t, P.jitF, 1))
+     .addScaledVector(up, P.bobA * Math.sin(TAU * P.bobF * t) * ramp + jp * noise3(t, P.jitF, 2))
+     .addScaledVector(fwd, jp * noise3(t, P.jitF, 3));
+  _e.set((flight.pitch + jr * noise3(t, P.jitF, 4)) * D2R, (flight.yaw + jr * noise3(t, P.jitF, 5)) * D2R, (flight.roll + jr * noise3(t, P.jitF, 6)) * D2R, 'YXZ');
+  _q2.setFromEuler(_e);
+  rig.position.copy(_pp);
+  rig.quaternion.copy(_pq).multiply(_q2);
+  flight.t += dt;
+}
+
+// ------------------------------------------------------------------ Dots
+const dots = { active: false, mesh: null, n: 0, pos: null, diam: null, phase: null, gray: null, mode: 'Static', t: 0, group: new THREE.Group(), gateOn: false };
+scene.add(dots.group);
+function buildDots() {
+  if (dots.mesh) { dots.group.remove(dots.mesh); dots.mesh.geometry.dispose(); }
+  const n = Math.max(1, P.nDots);
+  dots.n = n;
+  dots.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), n);
+  dots.mesh.frustumCulled = false;
+  dots.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  dots.pos = new Float32Array(n * 3); dots.diam = new Float32Array(n); dots.phase = new Float32Array(n); dots.gray = new Float32Array(n);
+  for (let i = 0; i < n; i++) { dots.gray[i] = i % 2 ? 0.30 : 0.75; dots.mesh.setColorAt(i, new THREE.Color(0, 0, 0)); }
+  dots.mesh.visible = false;
+  dots.group.add(dots.mesh);
+}
+function sampleDir(out) {
+  const cMax = Math.cos(P.cone * D2R), cMin = Math.cos(Math.min(P.exclusion, P.cone - 0.1) * D2R);
+  const ct = cMax + (cMin - cMax) * Math.random(), st = Math.sqrt(Math.max(0, 1 - ct * ct)), ph = Math.random() * TAU;
+  out[0] = st * Math.cos(ph); out[1] = st * Math.sin(ph); out[2] = -ct; // -Z = 前方
+}
+const _d = [0, 0, 0];
+function spawnDot(i, r) {
+  sampleDir(_d);
+  dots.pos[i * 3] = _d[0] * r; dots.pos[i * 3 + 1] = _d[1] * r; dots.pos[i * 3 + 2] = _d[2] * r;
+  const ang = (P.sizeMin + Math.random() * (P.sizeMax - P.sizeMin)) * (1 + (Math.random() * 2 - 1) * P.sizeJit);
+  dots.diam[i] = 2 * r * Math.tan(0.5 * ang * D2R);
+}
+function startDots(mode) {
+  dots.mode = mode; dots.t = 0; dots.active = true;
+  const head = headWorld();
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(rig.quaternion); fwd.y = 0;
+  if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
+  fwd.normalize();
+  dots.group.position.copy(head.pos);
+  dots.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), fwd);
+  const a3 = P.rMin ** 3, b3 = P.rMax ** 3;
+  for (let i = 0; i < dots.n; i++) {
+    spawnDot(i, Math.cbrt(Math.random() * (b3 - a3) + a3));
+    dots.phase[i] = Math.random() * P.envT;
+  }
+}
+function stopDots() { dots.active = false; dots.mesh.visible = false; dots.gateOn = false; }
+const _dm = new THREE.Matrix4(), _dv = new THREE.Vector3(), _ds = new THREE.Vector3(), _dq = new THREE.Quaternion(), _dc = new THREE.Color();
+function updateDots(dt, frameNo) {
+  if (!dots.active) return;
+  const desk = state.desktop && !renderer.xr.isPresenting;
+  const deskScale = desk ? Math.max(1, P.deskDotScale) : 1;
+  const t = dots.t, sp = dots.mode === 'Approaching' ? -P.dotSpeed : dots.mode === 'Receding' ? P.dotSpeed : 0;
+  for (let i = 0; i < dots.n; i++) {
+    const k = i * 3;
+    let x = dots.pos[k], y = dots.pos[k + 1], z = dots.pos[k + 2];
+    if (sp !== 0) {
+      const r = Math.hypot(x, y, z) || 1e-5, f = (r + sp * dt) / r;
+      x *= f; y *= f; z *= f;
+      dots.pos[k] = x; dots.pos[k + 1] = y; dots.pos[k + 2] = z;
+      const rn = r + sp * dt;
+      if (sp < 0 && rn < P.nearRespawn) { spawnDot(i, P.rMax); dots.phase[i] = t; }
+      else if (sp > 0 && rn > P.farRespawn) { spawnDot(i, P.rMin); dots.phase[i] = t; }
+      x = dots.pos[k]; y = dots.pos[k + 1]; z = dots.pos[k + 2];
+    }
+    const ph = (((t - dots.phase[i]) % P.envT) + P.envT) % P.envT / P.envT;
+    const a = Math.sin(Math.PI * ph) ** 2; // sin² 包络
+    // 黑背景上 alpha 混合 = 颜色 × alpha，所以直接缩放亮度
+    const g = dots.gray[i] * a;
+    const sc = a > 0.002 ? dots.diam[i] * deskScale : 0;
+    _dm.compose(_dv.set(x, y, z), _dq, _ds.set(sc, sc, sc));
+    dots.mesh.setMatrixAt(i, _dm);
+    dots.mesh.setColorAt(i, _dc.setRGB(g, g, g, THREE.SRGBColorSpace));
+  }
+  dots.mesh.instanceMatrix.needsUpdate = true;
+  dots.mesh.instanceColor.needsUpdate = true;
+  const gateN = Math.max(1, P.gateN);
+  dots.gateOn = (frameNo % gateN) === 0;
+  dots.mesh.visible = dots.gateOn;
+  dots.t += dt;
+}
+
+// 注视点
+const fixation = new THREE.Group();
+{
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+  // 单位尺寸，显示时按 fixSize 缩放
+  fixation.add(new THREE.Mesh(new THREE.BoxGeometry(1, 0.15, 0.15), mat));
+  fixation.add(new THREE.Mesh(new THREE.BoxGeometry(0.15, 1, 0.15), mat));
+  fixation.visible = false; scene.add(fixation);
+}
+function showFixation(on) {
+  if (on) {
+    const h = headWorld();
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(rig.quaternion); fwd.y = 0; fwd.normalize();
+    fixation.position.copy(h.pos).addScaledVector(fwd, 2);
+    fixation.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), fwd);
+    const L = 2 * 2 * Math.tan(0.5 * Math.max(0.1, P.fixSize) * D2R);
+    fixation.scale.setScalar(L);
+  }
+  fixation.visible = on;
+}
+
+// ------------------------------------------------------------------ VR 面板（打分 / 提示）
+const panel = (() => {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g = c.getContext('2d');
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, fog: false }));
+  mesh.renderOrder = 999; mesh.visible = false; scene.add(mesh);
+  const font = (px, w = 500) => `${w} ${px}px system-ui, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif`;
+  function bg() { g.clearRect(0, 0, 1024, 512); g.fillStyle = 'rgba(18,20,26,0.96)'; g.beginPath(); g.roundRect(4, 4, 1016, 504, 28); g.fill(); }
+  function place() {
+    const h = headWorld();
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(h.quat); fwd.y = 0;
+    if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
+    fwd.normalize();
+    mesh.position.copy(h.pos).addScaledVector(fwd, 1.4);
+    mesh.lookAt(h.pos);
+  }
+  return {
+    message(lines) {
+      bg(); g.fillStyle = '#e8eaee'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      lines.forEach((l, i) => { g.font = font(i === 0 ? 46 : 34, i === 0 ? 700 : 400); g.fillText(l, 512, 256 + (i - (lines.length - 1) / 2) * 70); });
+      tex.needsUpdate = true; place(); mesh.visible = true;
+    },
+    fms(v) {
+      bg(); g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#e8eaee'; g.font = font(40, 700); g.fillText('现在有多恶心 / 不舒服？', 512, 70);
+      g.font = font(96, 800); g.fillStyle = '#4fb3e8'; g.fillText(String(v), 512, 175);
+      const x0 = 72, w = 880, y = 290;
+      for (let i = 0; i <= 20; i++) {
+        const x = x0 + w * i / 20;
+        g.fillStyle = i <= v ? (i >= 15 ? '#ff7a1a' : '#4fb3e8') : '#3a404c';
+        g.fillRect(x - 15, y - 22, 30, 44);
+        g.fillStyle = '#9aa1ad'; g.font = font(22);
+        if (i % 5 === 0) g.fillText(String(i), x, y + 50);
+      }
+      g.font = font(26); g.fillStyle = '#9aa1ad'; g.textAlign = 'left'; g.fillText('0 = 完全没有不适', x0 - 15, 400);
+      g.textAlign = 'right'; g.fillText('20 = 非常恶心，快要吐了', x0 + w + 15, 400);
+      g.textAlign = 'center'; g.fillStyle = '#cfd3da'; g.fillText('摇杆左右调整，扣扳机确认', 512, 462);
+      tex.needsUpdate = true; mesh.visible = true;
+    },
+    choice(q, opts, sel) {
+      bg(); g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#e8eaee'; g.font = font(40, 700); g.fillText(q, 512, 100);
+      opts.forEach((o, i) => {
+        const x = 512 + (i - (opts.length - 1) / 2) * 300;
+        g.fillStyle = i === sel ? '#4fb3e8' : '#2a2f3a'; g.beginPath(); g.roundRect(x - 130, 200, 260, 110, 18); g.fill();
+        g.fillStyle = i === sel ? '#04121c' : '#e8eaee'; g.font = font(38, 700); g.fillText(o, x, 255);
+      });
+      g.font = font(26); g.fillStyle = '#cfd3da'; g.fillText('摇杆左右选择，扣扳机确认', 512, 430);
+      tex.needsUpdate = true; mesh.visible = true;
+    },
+    place,
+    hide() { mesh.visible = false; },
+  };
+})();
+
+// ------------------------------------------------------------------ 输入（XR 手柄 + 键盘）
+const input = { confirm: false, stopReq: false, stepDir: 0, keys: new Set(), prev: {}, holdT: 0, lastDir: 0 };
+window.addEventListener('keydown', e => {
+  if (!document.body.classList.contains('running')) return;
+  input.keys.add(e.code);
+  if (e.code === 'Enter' || e.code === 'Space') input.confirm = true;
+  if (e.code === 'Escape') requestAbort('experimenter_key');
+  if (e.code === 'KeyB') input.stopReq = true;
+  if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') input.stepDir += e.code === 'ArrowLeft' ? -1 : 1;
+  e.preventDefault();
+});
+function pollXRInput(dt) {
+  const session = renderer.xr.getSession();
+  let x = 0, trig = false, bBtn = false;
+  if (session) for (const src of session.inputSources) {
+    const gp = src.gamepad; if (!gp) continue;
+    const ax = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
+    if (Math.abs(ax) > Math.abs(x)) x = ax;
+    if (gp.buttons[0]?.pressed) trig = true;                      // 扳机
+    if (gp.buttons[4]?.pressed) trig = true;                      // A / X 也可确认
+    if (gp.buttons[5]?.pressed) bBtn = true;                      // B / Y = 被试要求停止
+  }
+  if (trig && !input.prev.trig) input.confirm = true;
+  if (bBtn && !input.prev.b) input.stopReq = true;
+  input.prev.trig = trig; input.prev.b = bBtn;
+  const dir = x > 0.6 ? 1 : x < -0.6 ? -1 : 0;
+  if (dir !== 0) {
+    if (dir !== input.lastDir) { input.stepDir = dir; input.holdT = 0; }
+    else { input.holdT += dt; if (input.holdT > 0.4) { input.stepDir = dir; input.holdT = 0.4 - 0.15; } }
+  }
+  input.lastDir = dir;
+}
+function consumeConfirm() { const c = input.confirm; input.confirm = false; return c; }
+function consumeStep() { const s = input.stepDir; input.stepDir = 0; return s; }
+
+// ------------------------------------------------------------------ 头部位姿
+const _hp = new THREE.Vector3(), _hq = new THREE.Quaternion();
+function headWorld() { camera.updateMatrixWorld(true); camera.getWorldPosition(_hp); camera.getWorldQuaternion(_hq); return { pos: _hp.clone(), quat: _hq.clone() }; }
+
+// ------------------------------------------------------------------ 记录
+const log = { trials: [], frames: [], events: [], mae: [], meta: {} };
+const state = { trial: 0, phase: 'idle', now: 0, frame: 0, aborted: false, abortReason: '', running: false, desktop: false, previewOnly: false };
+function nowS() { return state.now / 1000; }
+function logEvent(name, info = '') { log.events.push({ t: nowS().toFixed(4), utc: new Date().toISOString(), trial: state.trial, event: name, info }); }
+function setPhase(p) { state.phase = p; logEvent('phase', p); }
+function requestAbort(reason) { if (!state.aborted && state.running) { state.aborted = true; state.abortReason = reason; logEvent('abort', reason); } }
+function logFrame() {
+  if (!state.running) return;
+  const h = headWorld();
+  const e = new THREE.Euler().setFromQuaternion(rig.quaternion, 'YXZ');
+  log.frames.push([
+    nowS().toFixed(4), state.frame, state.trial, state.phase,
+    h.pos.x.toFixed(4), h.pos.y.toFixed(4), h.pos.z.toFixed(4),
+    h.quat.x.toFixed(5), h.quat.y.toFixed(5), h.quat.z.toFixed(5), h.quat.w.toFixed(5),
+    rig.position.x.toFixed(3), rig.position.y.toFixed(3), rig.position.z.toFixed(3),
+    (e.x / D2R).toFixed(2), (e.y / D2R).toFixed(2), (e.z / D2R).toFixed(2),
+    flight.active ? flight.v.toFixed(3) : '', flight.active ? flight.roll.toFixed(2) : '', flight.active ? flight.yaw.toFixed(2) : '',
+    dots.active ? (dots.gateOn ? 1 : 0) : '',
+  ].join(','));
+}
+const FRAME_HEADER = 't,frame,trial,phase,head_x,head_y,head_z,head_qx,head_qy,head_qz,head_qw,rig_x,rig_y,rig_z,rig_pitch,rig_yaw,rig_roll,flight_speed,flight_roll_cmd,flight_yaw_cmd,dots_drawn';
+function toCSV(rows) {
+  if (!rows.length) return '';
+  const keys = Object.keys(rows[0]);
+  const esc = v => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return keys.join(',') + '\n' + rows.map(r => keys.map(k => esc(r[k])).join(',')).join('\n') + '\n';
+}
+function fileBase() { const c = log.meta.condition || 'X'; const ts = (log.meta.startUtc || new Date().toISOString()).replace(/[:.]/g, '-'); return `${P.pid}_S${P.session}_${c}_${ts}`; }
+function backupTrials() { try { localStorage.setItem('preadapt_last_trials', JSON.stringify({ meta: log.meta, trials: log.trials, events: log.events })); } catch {} }
+function download(name, text, type = 'text/csv') {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+async function uploadAll() { // 若由 server.py 提供页面，自动保存到电脑的 data/ 目录
+  const files = { 'trials.csv': toCSV(log.trials), 'frames.csv': FRAME_HEADER + '\n' + log.frames.join('\n') + '\n', 'events.csv': toCSV(log.events), 'mae.csv': toCSV(log.mae), 'session.json': JSON.stringify(log.meta, null, 2) };
+  let ok = 0;
+  for (const [suffix, text] of Object.entries(files)) {
+    if (!text) continue;
+    try { const r = await fetch('save?name=' + encodeURIComponent(fileBase() + '_' + suffix), { method: 'POST', body: text }); if (r.ok) ok++; } catch {}
+  }
+  return ok;
+}
+
+// ------------------------------------------------------------------ 帧循环 / 等待
+const waiters = [];
+function waitUntil(fn) { return new Promise(res => waiters.push({ fn, res })); }
+function waitSec(s) { const end = state.now + s * 1000; return waitUntil(() => state.now >= end || state.aborted); }
+let lastT = null;
+renderer.setAnimationLoop((time) => {
+  if (lastT === null) lastT = time;
+  const dt = Math.min(0.1, Math.max(0, (time - lastT) / 1000)); lastT = time;
+  state.now = time; state.frame++;
+  pollXRInput(dt);
+  if (state.running && input.stopReq) { input.stopReq = false; requestAbort('participant_button'); }
+  if (flight.active) updateFlight(dt);
+  updateDots(dt, state.frame);
+  if (state.desktop && !renderer.xr.isPresenting) {
+    // 桌面模式：鼠标拖动转头
+    camera.rotation.set(mouse.pitch, mouse.yaw, 0, 'YXZ');
+  }
+  renderer.render(scene, camera);
+  logFrame();
+  for (let i = waiters.length - 1; i >= 0; i--) if (waiters[i].fn()) { const w = waiters.splice(i, 1)[0]; w.res(); }
+  if (state.running) hud.textContent = `trial ${state.trial}/${P.nTrials} · ${state.phase} · ${log.meta.condition || ''} · ${flight.active ? flight.v.toFixed(1) + ' m/s' : ''}`;
+});
+const hud = document.getElementById('hud');
+const mouse = { yaw: 0, pitch: 0, down: false };
+canvas.addEventListener('pointerdown', e => { mouse.down = true; mouse.x = e.clientX; mouse.y = e.clientY; });
+window.addEventListener('pointerup', () => mouse.down = false);
+window.addEventListener('pointermove', e => {
+  if (!mouse.down) return;
+  mouse.yaw -= (e.clientX - mouse.x) * 0.004; mouse.pitch = THREE.MathUtils.clamp(mouse.pitch - (e.clientY - mouse.y) * 0.004, -1.4, 1.4);
+  mouse.x = e.clientX; mouse.y = e.clientY;
+});
+
+// ------------------------------------------------------------------ 实验流程
+function showScene(on) { world.visible = on; }
+
+async function runAdapter(cond) {
+  if (cond === 'NoAdapt') { showFixation(true); await waitSec(P.adaptDur); showFixation(false); return; }
+  startDots(cond === 'Approaching' ? 'Approaching' : cond === 'Receding' ? 'Receding' : 'Static');
+  await waitSec(P.adaptDur);
+  stopDots();
+}
+
+async function runFlight(seg) {
+  placeRigAtSegment(seg);
+  showScene(true);
+  flight.active = true;
+  await waitUntil(() => flight.t >= P.flightDur || state.aborted);
+  flight.active = false;
+  showScene(false);
+}
+
+async function askFms(start) {
+  let v = Math.max(0, Math.min(20, start));
+  panel.place(); panel.fms(v);
+  consumeConfirm(); consumeStep();
+  const t0 = state.now;
+  let res = null;
+  await waitUntil(() => {
+    if (state.aborted) { res = { value: null, rt: '', timedOut: false }; return true; }
+    const s = consumeStep();
+    if (s) { v = Math.max(0, Math.min(20, v + s)); panel.fms(v); }
+    if (consumeConfirm() && state.now - t0 > 300) { res = { value: v, rt: ((state.now - t0) / 1000).toFixed(3), timedOut: false }; return true; }
+    if (P.ratingTimeout > 0 && state.now - t0 > P.ratingTimeout * 1000) { res = { value: null, rt: '', timedOut: true }; return true; }
+    return false;
+  });
+  panel.hide();
+  return res;
+}
+
+async function askChoice(q, opts) {
+  let sel = 1; panel.place(); panel.choice(q, opts, sel); consumeConfirm(); consumeStep();
+  const t0 = state.now; let res = null;
+  await waitUntil(() => {
+    if (state.aborted) { res = { value: '', rt: '' }; return true; }
+    const s = consumeStep(); if (s) { sel = Math.max(0, Math.min(opts.length - 1, sel + s)); panel.choice(q, opts, sel); }
+    if (consumeConfirm() && state.now - t0 > 300) { res = { value: opts[sel], rt: ((state.now - t0) / 1000).toFixed(3) }; return true; }
+    return false;
+  });
+  panel.hide(); return res;
+}
+
+async function waitConfirm(lines) {
+  panel.place(); panel.message(lines); consumeConfirm();
+  await waitUntil(() => consumeConfirm() || state.aborted);
+  panel.hide();
+}
+
+async function runPreview() {
+  state.running = true; state.previewOnly = true; state.aborted = false;
+  placeRigAtSegment(0);
+  await waitConfirm(['飞行预览', '扣扳机 / 按 Enter 播放 5 s 飞行']);
+  while (!state.aborted) {
+    await runFlight(0);
+    await waitConfirm(['预览结束', '扣扳机再播放一次；B 键 / Esc 退出']);
+  }
+  finish(false);
+}
+
+async function runDotsPreview() {
+  state.running = true; state.previewOnly = true; state.aborted = false;
+  const cond = P.cond === 'NoAdapt' ? 'Approaching' : P.cond;
+  placeRigAtSegment(0);
+  await waitConfirm(['Dots 预览：' + COND_CN[cond], '扣扳机 / 按 Enter 播放 ' + P.adaptDur + ' s', '（条件取“手动条件”的选择）']);
+  while (!state.aborted) {
+    await runAdapter(cond);
+    await waitConfirm(['预览结束', '扣扳机再播放一次；B 键 / Esc 退出']);
+  }
+  finish(false);
+}
+
+async function runSession() {
+  const cond = activeCondition();
+  Object.assign(log, { trials: [], frames: [], events: [], mae: [] });
+  state.running = true; state.aborted = false; state.trial = 0;
+  log.meta = {
+    version: VERSION, startUtc: new Date().toISOString(), condition: cond, participant: P.pid, participantNumber: P.pnum,
+    session: P.session, params: { ...P }, ssqPre: readSSQ('ssqPre'), userAgent: navigator.userAgent,
+    xr: renderer.xr.isPresenting, frameRate: renderer.xr.getSession()?.frameRate ?? null, segmentStarts_m: segStarts,
+  };
+  placeRigAtSegment(0);
+  showScene(false);
+  logEvent('session_ready', cond);
+  await waitConfirm(['准备好后扣扳机开始', '每次：先看点 → 再看一段飞行 → 给恶心程度打分', '任何时候想停止，请按 B/Y 键或摘下头显']);
+  logEvent('session_start', cond);
+
+  let lastFms = 0, stopped = false;
+  for (let trial = 1; trial <= P.nTrials && !state.aborted; trial++) {
+    state.trial = trial;
+    const rec = { participant: P.pid, session: P.session, condition: cond, trial, utc_start: new Date().toISOString() };
+    setPhase('blank'); rec.t_blank = nowS().toFixed(4);
+    showScene(false); await waitSec(P.preBlank); if (state.aborted) break;
+
+    const seg = (trial - 1) % segStarts.length;
+    placeRigAtSegment(seg); // 让适应刺激的方向 = 接下来的飞行方向
+    setPhase('adapt'); rec.t_adapt = nowS().toFixed(4);
+    await runAdapter(cond); rec.t_adapt_end = nowS().toFixed(4); if (state.aborted) break;
+
+    setPhase('flight'); rec.t_flight = nowS().toFixed(4); rec.segment = seg;
+    await runFlight(seg); rec.t_flight_end = nowS().toFixed(4); rec.flight_dist_m = flight.s.toFixed(2);
+    if (state.aborted) break;
+    setPhase('post_blank'); await waitSec(P.postBlank);
+
+    setPhase('rating'); rec.fms_start = P.fmsStartPrev ? lastFms : 0; rec.t_rating = nowS().toFixed(4);
+    const r = await askFms(rec.fms_start);
+    rec.t_response = nowS().toFixed(4); rec.fms = r.value ?? ''; rec.rt = r.rt; rec.timed_out = r.timedOut ? 1 : 0;
+    if (r.value !== null) lastFms = r.value;
+    log.trials.push(rec); backupTrials();
+    if (r.value !== null && r.value >= P.stopFms) { stopped = true; logEvent('stop_rule', 'FMS=' + r.value); break; }
+    setPhase('iti'); await waitSec(P.iti);
+  }
+
+  if (!stopped && !state.aborted && P.maeProbes > 0 && cond !== 'NoAdapt') {
+    await waitConfirm(['接下来：判断点的运动方向', '先看一段运动的点，再看静止的点', '请回答静止的点“看起来”在怎么动']);
+    for (let i = 1; i <= P.maeProbes && !state.aborted; i++) {
+      state.trial = 1000 + i;
+      setPhase('mae_blank'); placeRigAtSegment(0); await waitSec(P.preBlank);
+      setPhase('mae_adapt'); const tA = nowS(); await runAdapter(cond);
+      setPhase('mae_test'); const tT = nowS(); startDots('Static'); await waitSec(P.maeTestDur); stopDots();
+      setPhase('mae_response');
+      const c = await askChoice('静止的点看起来在…', ['靠近', '不动', '远离']);
+      log.mae.push({ participant: P.pid, session: P.session, condition: cond, probe: i, t_adapt: tA.toFixed(4), t_test: tT.toFixed(4), response: c.value, rt: c.rt });
+      setPhase('iti'); await waitSec(P.iti);
+    }
+  }
+  log.meta.endUtc = new Date().toISOString();
+  log.meta.trialsCompleted = log.trials.length;
+  log.meta.stoppedByRule = stopped;
+  log.meta.aborted = state.aborted; log.meta.abortReason = state.abortReason;
+  log.meta.lastFms = lastFms;
+  logEvent('session_end', state.aborted ? 'aborted' : stopped ? 'stop_rule' : 'completed');
+  state.aborted = false;
+  if (state.desktop || renderer.xr.isPresenting) await waitConfirm(['实验结束，谢谢！', '请摘下头显', '（扣扳机 / Enter 返回）']);
+  finish(true);
+}
+
+async function finish(hasData) {
+  state.running = false; state.previewOnly = false;
+  flight.active = false; stopDots(); showFixation(false); panel.hide(); showScene(false);
+  const s = renderer.xr.getSession(); if (s) { try { await s.end(); } catch {} }
+  document.body.classList.remove('running');
+  if (!hasData) return;
+  const box = document.getElementById('resultBox'); box.style.display = 'block';
+  const fmsList = log.trials.map(t => t.fms === '' ? '–' : t.fms).join(', ');
+  document.getElementById('resultText').textContent =
+    `条件：${COND_CN[log.meta.condition]}　完成 trial：${log.meta.trialsCompleted}/${P.nTrials}` +
+    `${log.meta.stoppedByRule ? '（达到停止阈值）' : ''}${log.meta.aborted ? '（中止：' + log.meta.abortReason + '）' : ''}\nFMS：${fmsList}\n帧记录：${log.frames.length} 行`;
+  const n = await uploadAll();
+  document.getElementById('resultText').textContent += n ? `\n已自动保存 ${n} 个文件到电脑的 data/ 目录。` : '\n（未连接 server.py，请点下面按钮下载数据）';
+  window.scrollTo(0, 0);
+}
+
+// 结果下载（后测 SSQ 填完后再下载 session.json 即可包含后测）
+document.getElementById('dlTrials').onclick = () => download(fileBase() + '_trials.csv', toCSV(log.trials));
+document.getElementById('dlFrames').onclick = () => download(fileBase() + '_frames.csv', FRAME_HEADER + '\n' + log.frames.join('\n') + '\n');
+document.getElementById('dlEvents').onclick = () => download(fileBase() + '_events.csv', toCSV(log.events) + (log.mae.length ? '\n' + toCSV(log.mae) : ''));
+document.getElementById('dlMeta').onclick = async () => {
+  log.meta.ssqPost = readSSQ('ssqPost');
+  download(fileBase() + '_session.json', JSON.stringify(log.meta, null, 2), 'application/json');
+  try { await fetch('save?name=' + encodeURIComponent(fileBase() + '_session.json'), { method: 'POST', body: JSON.stringify(log.meta, null, 2) }); } catch {}
+};
+
+// ------------------------------------------------------------------ 启动
+const statusEl = document.getElementById('status');
+let xrSupported = false;
+function updateStatus() {
+  const c = activeCondition();
+  statusEl.textContent = (xrSupported ? '✓ 支持 WebXR，可以进入 VR。' : '✗ 当前浏览器不支持 immersive-vr（在 Quest 浏览器中通过 https 或 localhost 打开）。可以先用桌面测试。') +
+    `\n本次 session 条件：${COND_CN[c]}（被试 ${P.pid}，编号 ${P.pnum}，第 ${P.session} 次）` +
+    (c === 'NoAdapt' ? '\n注意：这个条件没有 dots，适应阶段只显示白色注视点。想看 dots 请用「预览 dots」，或把条件分配改成手动。' : '');
+}
+async function prepare() { saveParams(); buildWorld(); buildDots(); }
+
+async function enterVR(fn) {
+  await prepare();
+  const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+  await renderer.xr.setSession(session);
+  try { if (session.supportedFrameRates?.includes(P.fps)) await session.updateTargetFrameRate(P.fps); } catch {}
+  session.addEventListener('end', () => { if (state.running) requestAbort('xr_session_ended'); });
+  document.body.classList.add('running');
+  state.desktop = false; lastT = null;
+  fn();
+}
+async function enterDesktop(fn) {
+  await prepare();
+  document.body.classList.add('running'); onResize();
+  state.desktop = true; mouse.yaw = 0; mouse.pitch = 0; camera.position.set(0, 0, 0); lastT = null;
+  fn();
+}
+
+document.getElementById('btnVR').onclick = () => enterVR(runSession).catch(e => { statusEl.textContent = '进入 VR 失败：' + e.message; });
+document.getElementById('btnDesk').onclick = () => enterDesktop(runSession);
+document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(runPreview) : enterDesktop(runPreview)).catch(e => { statusEl.textContent = '失败：' + e.message; });
+document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = '失败：' + e.message; });
+document.getElementById('btnReset').onclick = () => { P = { ...DEFAULTS }; saveParams(); buildForm(); updateStatus(); };
+
+buildForm(); buildSSQ('ssqPre'); buildSSQ('ssqPost');
+(async () => {
+  try { xrSupported = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')); } catch { xrSupported = false; }
+  document.getElementById('btnVR').disabled = !xrSupported;
+  updateStatus();
+})();
+window.__preadapt = { P, log, state, flight, dots, input }; // 调试用
