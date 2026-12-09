@@ -36,8 +36,6 @@ const SCHEMA = [
   ['gateN', '每 N 帧显示 1 帧', 3, 'int', '论文 = 3；1 = 连续', 'Dots（论文参数）'],
   ['deskDotScale', '桌面模式点放大倍数', 15, 'num', '仅桌面测试；VR 中始终用论文大小', 'Dots（论文参数）'],
   ['fixSize', '注视十字大小 (°)', 3, 'num', '无适应条件', 'Dots（论文参数）'],
-  ['nearRespawn', '靠近重生距离 (m)', 0.5, 'num', '', 'Dots（论文参数）'],
-  ['farRespawn', '远离重生距离 (m)', 12, 'num', '', 'Dots（论文参数）'],
 
   ['speed', '基础前进速度 (m/s)', 12, 'num', '越快光流越强', '致晕飞行'],
   ['speedOscA', '速度波动幅度（比例）', 0.35, 'num', '0.35 = ±35%', '致晕飞行'],
@@ -69,7 +67,7 @@ const SCHEMA = [
   ['fps', '目标帧率 (Hz)', 90, 'int', 'Quest 3: 72/90/120', '场景'],
 ];
 const DEFAULTS = Object.fromEntries(SCHEMA.map(s => [s[0], s[2]]));
-const LS_KEY = 'preadapt_params_v3';
+const LS_KEY = 'preadapt_params_v3';  // 删除的参数在旧缓存里会被忽略
 let P = loadParams();
 
 function loadParams() {
@@ -355,9 +353,14 @@ function sampleDir(out) {
   out[0] = st * Math.cos(ph); out[1] = st * Math.sin(ph); out[2] = -ct; // -Z = 前方
 }
 const _d = [0, 0, 0];
-function spawnDot(i, r) {
+// 重生：只换方向和距离，保留该点的物理大小和透明度相位（两个方向严格对称）
+function placeDot(i, r) {
   sampleDir(_d);
   dots.pos[i * 3] = _d[0] * r; dots.pos[i * 3 + 1] = _d[1] * r; dots.pos[i * 3 + 2] = _d[2] * r;
+}
+// 生成：位置 + 大小（生成时视角 0.10–0.20°，之后物理大小不变）
+function spawnDot(i, r) {
+  placeDot(i, r);
   const ang = (P.sizeMin + Math.random() * (P.sizeMax - P.sizeMin)) * (1 + (Math.random() * 2 - 1) * P.sizeJit);
   dots.diam[i] = 2 * r * Math.tan(0.5 * ang * D2R);
 }
@@ -390,8 +393,9 @@ function updateDots(dt, frameNo) {
       x *= f; y *= f; z *= f;
       dots.pos[k] = x; dots.pos[k + 1] = y; dots.pos[k + 2] = z;
       const rn = r + sp * dt;
-      if (sp < 0 && rn < P.nearRespawn) { spawnDot(i, P.rMax); dots.phase[i] = t; }
-      else if (sp > 0 && rn > P.farRespawn) { spawnDot(i, P.rMin); dots.phase[i] = t; }
+      // 两个方向都限制在 [rMin, rMax]：靠近 rMax→rMin，远离 rMin→rMax，越界的部分带到另一端
+      if (sp < 0 && rn < P.rMin) placeDot(i, P.rMax - (P.rMin - rn));
+      else if (sp > 0 && rn > P.rMax) placeDot(i, P.rMin + (rn - P.rMax));
       x = dots.pos[k]; y = dots.pos[k + 1]; z = dots.pos[k + 2];
     }
     const ph = (((t - dots.phase[i]) % P.envT) + P.envT) % P.envT / P.envT;
