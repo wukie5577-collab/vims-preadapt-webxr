@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]
@@ -35,7 +35,8 @@ const SCHEMA = [
   ['envT', '透明度包络周期 T (s)', 3, 'num', 'sin² 包络', 'Dots（论文参数）'],
   ['gateN', '每 N 帧显示 1 帧', 3, 'int', '论文 = 3；1 = 连续', 'Dots（论文参数）'],
   ['deskDotScale', '桌面模式点放大倍数', 15, 'num', '仅桌面测试；VR 中始终用论文大小', 'Dots（论文参数）'],
-  ['fixSize', '注视十字大小 (°)', 3, 'num', '无适应条件', 'Dots（论文参数）'],
+  ['fixSize', '注视十字大小 (°)', 3, 'num', '', 'Dots（论文参数）'],
+  ['fixAll', 'dots 条件也显示注视十字', true, 'bool', '不勾选则只有无适应条件显示十字', 'Dots（论文参数）'],
 
   ['speed', '基础前进速度 (m/s)', 12, 'num', '越快光流越强', '致晕飞行'],
   ['speedOscA', '速度波动幅度（比例）', 0.35, 'num', '0.35 = ±35%', '致晕飞行'],
@@ -614,8 +615,9 @@ function showScene(on) { world.visible = on; }
 async function runAdapter(cond) {
   if (cond === 'NoAdapt') { showFixation(true); await waitSec(P.adaptDur); showFixation(false); return; }
   startDots(cond === 'Approaching' ? 'Approaching' : cond === 'Receding' ? 'Receding' : 'Static');
+  if (P.fixAll) showFixation(true);
   await waitSec(P.adaptDur);
-  stopDots();
+  stopDots(); showFixation(false);
 }
 
 async function runFlight(seg) {
@@ -732,7 +734,7 @@ async function runSession() {
       state.trial = 1000 + i;
       setPhase('mae_blank'); placeRigAtSegment(0); await waitSec(P.preBlank);
       setPhase('mae_adapt'); const tA = nowS(); await runAdapter(cond);
-      setPhase('mae_test'); const tT = nowS(); startDots('Static'); await waitSec(P.maeTestDur); stopDots();
+      setPhase('mae_test'); const tT = nowS(); startDots('Static'); if (P.fixAll) showFixation(true); await waitSec(P.maeTestDur); stopDots(); showFixation(false);
       setPhase('mae_response');
       const c = await askChoice('静止的点看起来在…', ['靠近', '不动', '远离']);
       log.mae.push({ participant: P.pid, session: P.session, condition: cond, probe: i, t_adapt: tA.toFixed(4), t_test: tT.toFixed(4), response: c.value, rt: c.rt });
