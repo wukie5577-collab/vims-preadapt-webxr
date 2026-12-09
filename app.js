@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]
@@ -35,7 +35,8 @@ const SCHEMA = [
   ['envT', '透明度包络周期 T (s)', 3, 'num', 'sin² 包络', 'Dots（论文参数）'],
   ['gateN', '每 N 帧显示 1 帧', 3, 'int', '论文 = 3；1 = 连续', 'Dots（论文参数）'],
   ['deskDotScale', '桌面模式点放大倍数', 15, 'num', '仅桌面测试；VR 中始终用论文大小', 'Dots（论文参数）'],
-  ['fixSize', '注视十字大小 (°)', 3, 'num', '', 'Dots（论文参数）'],
+  ['fixSize', '注视十字大小 (°)', 3, 'num', '视角，不随距离变', 'Dots（论文参数）'],
+  ['fixDist', '注视十字距离 (m)', 5.5, 'num', '默认 = (rMin + rMax) / 2', 'Dots（论文参数）'],
   ['fixAll', 'dots 条件也显示注视十字', true, 'bool', '不勾选则只有无适应条件显示十字', 'Dots（论文参数）'],
 
   ['speed', '基础前进速度 (m/s)', 12, 'num', '越快光流越强', '致晕飞行'],
@@ -429,9 +430,10 @@ function showFixation(on) {
   if (on) {
     const h = headWorld();
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(rig.quaternion); fwd.y = 0; fwd.normalize();
-    fixation.position.copy(h.pos).addScaledVector(fwd, 2);
+    const fd = Math.max(0.3, P.fixDist || (P.rMin + P.rMax) / 2);
+    fixation.position.copy(h.pos).addScaledVector(fwd, fd);
     fixation.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), fwd);
-    const L = 2 * 2 * Math.tan(0.5 * Math.max(0.1, P.fixSize) * D2R);
+    const L = 2 * fd * Math.tan(0.5 * Math.max(0.1, P.fixSize) * D2R);
     fixation.scale.setScalar(L);
   }
   fixation.visible = on;
