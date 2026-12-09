@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '1.0.0';
+const VERSION = '1.3.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]
@@ -820,6 +820,7 @@ document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDot
 document.getElementById('btnReset').onclick = () => { P = { ...DEFAULTS }; saveParams(); buildForm(); updateStatus(); };
 
 buildForm(); buildSSQ('ssqPre'); buildSSQ('ssqPost');
+document.getElementById('ver').textContent = '版本 v' + VERSION;
 (async () => {
   try { xrSupported = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')); } catch { xrSupported = false; }
   document.getElementById('btnVR').disabled = !xrSupported;
