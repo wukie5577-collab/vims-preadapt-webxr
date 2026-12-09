@@ -27,9 +27,13 @@ button.warn{background:var(--warn)}
 button:disabled{opacity:.4;cursor:default}
 #status{padding:10px 12px;border-radius:8px;background:#11202b;color:#bfe4f7;margin:8px 0;white-space:pre-wrap}
 table.ssq{width:100%;border-collapse:collapse;font-size:14px}
-table.ssq td{padding:4px 2px;border-bottom:1px solid var(--line)}
-table.ssq td:first-child{width:46%}
-table.ssq label{margin-right:8px;white-space:nowrap}
+table.ssq th{font-size:12px;color:var(--mute);font-weight:500;white-space:pre-line;padding:4px 2px;text-align:center;border-bottom:1px solid var(--line)}
+table.ssq td{padding:3px 4px;border-bottom:1px solid var(--line)}
+table.ssq td.opt{text-align:center}
+table.ssq td.opt input{width:20px;height:20px}
+table.ssq tr:hover td{background:#1f232c}
+.scroll{overflow-x:auto}
+.ssqscore{margin:10px 0;padding:8px 10px;border-radius:8px;background:#11202b;color:#bfe4f7;white-space:pre-wrap;font-size:14px}
 #c3d{position:fixed;inset:0;width:100%;height:100%;display:none;background:#000}
 body.running #setup{display:none}
 body.running #c3d{display:block}
@@ -61,9 +65,24 @@ body.running #hud{display:block}
     </div>
   </div>
   <div class="grid" id="paramGrid"></div>
-  <div class="grid" style="margin-top:14px">
-    <div class="card"><h2>SSQ 前测（进入 VR 前）</h2><div id="ssqPre"></div></div>
-    <div class="card"><h2>SSQ 后测（session 结束后）</h2><div id="ssqPost"></div></div>
+  <div class="card" style="margin-top:14px">
+    <h2>模拟器晕动症问卷 Simulator Sickness Questionnaire (SSQ)</h2>
+    <p class="sub" style="margin:0 0 10px">请根据您<b>此刻</b>的感受，选择每个症状的程度。Please indicate how much each symptom affects you <b>right now</b>.<br>
+    计分 Scoring: Kennedy et al. (1993). N = 9.54 × ΣN，O = 7.58 × ΣO，D = 13.92 × ΣD，TS = 3.74 × (ΣN + ΣO + ΣD)。</p>
+    <div class="grid">
+      <div><h2>前测 Pre-exposure（进入 VR 前 before VR）</h2><div id="ssqPre"></div></div>
+      <div><h2>后测 Post-exposure（session 结束后 after session）</h2><div id="ssqPost"></div></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>数据下载 Downloads</h2>
+    <p class="sub" style="margin:0 0 6px">随时可下载。SSQ 文件含前测、后测每题原始分和 N/O/D/TS 计分；参数文件含当前全部实验参数。</p>
+    <div class="btns" style="margin:8px 0 0">
+      <button id="dlSSQ">下载 SSQ 数据 (.csv)</button>
+      <button id="dlParams" class="sec">下载参数设置 (.csv)</button>
+      <button id="dlParamsJson" class="sec">下载参数设置 (.json)</button>
+      <button id="dlAll" class="sec">下载全部（SSQ + 参数 + 实验数据，.json）</button>
+    </div>
   </div>
 </div>
 <canvas id="c3d"></canvas>

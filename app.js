@@ -8,12 +8,9 @@ const VERSION = '1.0.0';
 // [key, label, default, type, help, group]
 const SCHEMA = [
   ['pid', '被试 ID', 'P01', 'text', '', '被试 / Session'],
-  ['pnum', '被试编号（拉丁方用）', 1, 'int', '从 1 开始', '被试 / Session'],
   ['session', '第几次 session', 1, 'int', '从 1 开始', '被试 / Session'],
-  ['condMode', '条件分配', 'latin', ['latin:拉丁方自动', 'manual:手动'], '', '被试 / Session'],
-  ['cond', '手动条件', 'Approaching', ['NoAdapt:无适应(注视点)', 'StaticDots:静止 dots', 'Approaching:靠近 dots', 'Receding:远离 dots'], '仅在“手动”时使用', '被试 / Session'],
-  ['includeStatic', '包含静止 dots 条件（4 条件）', true, 'bool', '不勾选则 3 条件', '被试 / Session'],
-  ['nTrials', 'Trial 数', 20, 'int', '', '被试 / Session'],
+  ['cond', '实验条件', 'NoAdapt', ['NoAdapt:无适应(注视点)', 'StaticDots:静止 dots', 'Approaching:靠近 dots', 'Receding:远离 dots'], '每次 session 手动选择', '被试 / Session'],
+  ['nTrials', 'Trial 数', 12, 'int', '12 × 5 s = 60 s，与论文飞行时长一致', '被试 / Session'],
   ['stopFms', '停止阈值 FMS ≥', 15, 'int', '达到即结束 session', '被试 / Session'],
   ['maeProbes', 'MAE 检验 trial 数', 0, 'int', '主 trial 后；0 = 不做', '被试 / Session'],
 
@@ -72,7 +69,7 @@ const SCHEMA = [
   ['fps', '目标帧率 (Hz)', 90, 'int', 'Quest 3: 72/90/120', '场景'],
 ];
 const DEFAULTS = Object.fromEntries(SCHEMA.map(s => [s[0], s[2]]));
-const LS_KEY = 'preadapt_params_v2';
+const LS_KEY = 'preadapt_params_v3';
 let P = loadParams();
 
 function loadParams() {
@@ -117,46 +114,48 @@ function buildForm() {
   }
 }
 
-// ------------------------------------------------------------------ 条件 / 拉丁方
-const CONDS4 = ['NoAdapt', 'StaticDots', 'Approaching', 'Receding'];
-const CONDS3 = ['NoAdapt', 'Approaching', 'Receding'];
-const WILLIAMS4 = [[0, 1, 3, 2], [1, 2, 0, 3], [2, 3, 1, 0], [3, 0, 2, 1]];
-const PERM3 = [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1], [2, 1, 0], [1, 0, 2]];
+// ------------------------------------------------------------------ 条件（手动选择）
 const COND_CN = { NoAdapt: '无适应（注视点）', StaticDots: '静止 dots', Approaching: '靠近 dots', Receding: '远离 dots' };
-function activeCondition() {
-  if (P.condMode === 'manual') return P.cond;
-  const p = Math.max(1, P.pnum) - 1, s = Math.max(1, P.session) - 1;
-  if (P.includeStatic) return CONDS4[WILLIAMS4[p % 4][s % 4]];
-  return CONDS3[PERM3[p % 6][s % 3]];
-}
+function activeCondition() { return P.cond in COND_CN ? P.cond : 'NoAdapt'; }
 
-// ------------------------------------------------------------------ SSQ
+// ------------------------------------------------------------------ SSQ (Kennedy et al., 1993)
+// [中文, English, 归属分量]
 const SSQ_ITEMS = [
-  ['一般不适 General discomfort', 'NO'], ['疲劳 Fatigue', 'O'], ['头痛 Headache', 'O'], ['眼疲劳 Eyestrain', 'O'],
-  ['难以聚焦 Difficulty focusing', 'OD'], ['唾液增多 Increased salivation', 'N'], ['出汗 Sweating', 'N'],
-  ['恶心 Nausea', 'ND'], ['难以集中注意力 Difficulty concentrating', 'NO'], ['头胀 Fullness of head', 'D'],
-  ['视物模糊 Blurred vision', 'OD'], ['睁眼头晕 Dizzy (eyes open)', 'D'], ['闭眼头晕 Dizzy (eyes closed)', 'D'],
-  ['眩晕 Vertigo', 'D'], ['胃部不适感 Stomach awareness', 'N'], ['打嗝 Burping', 'N'],
+  ['一般不适', 'General discomfort', 'NO'], ['疲劳', 'Fatigue', 'O'], ['头痛', 'Headache', 'O'],
+  ['眼疲劳', 'Eyestrain', 'O'], ['难以聚焦', 'Difficulty focusing', 'OD'], ['唾液增多', 'Increased salivation', 'N'],
+  ['出汗', 'Sweating', 'N'], ['恶心', 'Nausea', 'ND'], ['难以集中注意力', 'Difficulty concentrating', 'NO'],
+  ['头胀', 'Fullness of head', 'D'], ['视物模糊', 'Blurred vision', 'OD'], ['睁眼时头晕', 'Dizziness (eyes open)', 'D'],
+  ['闭眼时头晕', 'Dizziness (eyes closed)', 'D'], ['眩晕', 'Vertigo', 'D'], ['胃部不适感', 'Stomach awareness', 'N'],
+  ['打嗝', 'Burping', 'N'],
 ];
-const SSQ_LEVELS = ['无', '轻', '中', '重'];
+const SSQ_LEVELS = [['无', 'None'], ['轻微', 'Slight'], ['中等', 'Moderate'], ['严重', 'Severe']];
+const ssqTime = {};
 function buildSSQ(id) {
   const box = document.getElementById(id);
   const t = document.createElement('table'); t.className = 'ssq';
-  SSQ_ITEMS.forEach(([name], i) => {
-    const tr = document.createElement('tr');
-    const td1 = document.createElement('td'); td1.textContent = (i + 1) + '. ' + name;
-    const td2 = document.createElement('td');
-    SSQ_LEVELS.forEach((lv, v) => {
-      const lab = document.createElement('label');
-      const r = document.createElement('input'); r.type = 'radio'; r.name = id + '_' + i; r.value = v; r.style.width = 'auto';
-      lab.appendChild(r); lab.append(' ' + v + lv); td2.appendChild(lab);
-    });
-    tr.appendChild(td1); tr.appendChild(td2); t.appendChild(tr);
+  const thead = document.createElement('tr');
+  ['#', '症状', 'Symptom', ...SSQ_LEVELS.map(([c, e], v) => `${v} ${c}\n${e}`)].forEach(h => {
+    const th = document.createElement('th'); th.textContent = h; thead.appendChild(th);
   });
-  box.appendChild(t);
-  const out = document.createElement('div'); out.className = 'pill'; out.id = id + '_score'; out.style.marginTop = '8px';
+  t.appendChild(thead);
+  SSQ_ITEMS.forEach(([cn, en], i) => {
+    const tr = document.createElement('tr');
+    for (const txt of [String(i + 1), cn, en]) { const td = document.createElement('td'); td.textContent = txt; tr.appendChild(td); }
+    SSQ_LEVELS.forEach(([c, e], v) => {
+      const td = document.createElement('td'); td.className = 'opt';
+      const r = document.createElement('input'); r.type = 'radio'; r.name = id + '_' + i; r.value = v;
+      r.setAttribute('aria-label', `${cn} ${en}: ${v} ${c} ${e}`);
+      td.appendChild(r); tr.appendChild(td);
+    });
+    t.appendChild(tr);
+  });
+  const wrap = document.createElement('div'); wrap.className = 'scroll'; wrap.appendChild(t); box.appendChild(wrap);
+  const out = document.createElement('div'); out.className = 'ssqscore'; out.id = id + '_score';
   box.appendChild(out);
-  box.addEventListener('change', () => { out.textContent = fmtSSQ(readSSQ(id)); });
+  const clr = document.createElement('button'); clr.className = 'sec'; clr.textContent = '清空 Clear'; clr.type = 'button';
+  clr.onclick = () => { box.querySelectorAll('input[type=radio]').forEach(r => r.checked = false); delete ssqTime[id]; out.textContent = fmtSSQ(readSSQ(id)); };
+  box.appendChild(clr);
+  box.addEventListener('change', () => { ssqTime[id] = new Date().toISOString(); out.textContent = fmtSSQ(readSSQ(id)); });
   out.textContent = fmtSSQ(readSSQ(id));
 }
 function readSSQ(id) {
@@ -164,13 +163,28 @@ function readSSQ(id) {
     const r = document.querySelector(`input[name="${id}_${i}"]:checked`);
     return r ? +r.value : null;
   });
-  const complete = items.every(v => v !== null);
+  const answered = items.filter(v => v !== null).length;
   let n = 0, o = 0, d = 0;
-  items.forEach((v, i) => { const k = SSQ_ITEMS[i][1]; v = v || 0; if (k.includes('N')) n += v; if (k.includes('O')) o += v; if (k.includes('D')) d += v; });
-  return { items, complete, N: n * 9.54, O: o * 7.58, D: d * 13.92, TS: (n + o + d) * 3.74 };
+  items.forEach((v, i) => { const k = SSQ_ITEMS[i][2]; v = v || 0; if (k.includes('N')) n += v; if (k.includes('O')) o += v; if (k.includes('D')) d += v; });
+  return { items, answered, complete: answered === SSQ_ITEMS.length, filledUtc: ssqTime[id] || '',
+    N_raw: n, O_raw: o, D_raw: d, N: +(n * 9.54).toFixed(2), O: +(o * 7.58).toFixed(2), D: +(d * 13.92).toFixed(2), TS: +((n + o + d) * 3.74).toFixed(2) };
 }
 function fmtSSQ(s) {
-  return (s.complete ? '' : '（未填完）') + `N ${s.N.toFixed(2)} · O ${s.O.toFixed(2)} · D ${s.D.toFixed(2)} · TS ${s.TS.toFixed(2)}`;
+  return `已答 Answered ${s.answered}/16${s.complete ? '' : '（未填完 incomplete）'}\n` +
+    `恶心 Nausea N = ${s.N.toFixed(2)}　眼动 Oculomotor O = ${s.O.toFixed(2)}　定向障碍 Disorientation D = ${s.D.toFixed(2)}　总分 Total TS = ${s.TS.toFixed(2)}`;
+}
+function ssqRows() {
+  const cond = log.meta.condition || P.cond;
+  return [['pre', 'ssqPre'], ['post', 'ssqPost']].map(([tp, id]) => {
+    const s = readSSQ(id);
+    const row = { participant: P.pid, session: P.session, condition: cond, timepoint: tp, filled_utc: s.filledUtc, answered: s.answered };
+    SSQ_ITEMS.forEach(([cn, en], i) => { row[`Q${i + 1}_${en.replace(/[^A-Za-z]+/g, '_').replace(/_+$/, '')}`] = s.items[i] ?? ''; });
+    Object.assign(row, { N_raw: s.N_raw, O_raw: s.O_raw, D_raw: s.D_raw, N: s.N, O: s.O, D: s.D, TS: s.TS });
+    return row;
+  });
+}
+function paramRows() {
+  return SCHEMA.map(([key, label, def, type, help, group]) => ({ group, key, label, value: P[key], default: def, note: help }));
 }
 
 // ------------------------------------------------------------------ 随机数
@@ -541,14 +555,15 @@ function toCSV(rows) {
   const esc = v => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   return keys.join(',') + '\n' + rows.map(r => keys.map(k => esc(r[k])).join(',')).join('\n') + '\n';
 }
-function fileBase() { const c = log.meta.condition || 'X'; const ts = (log.meta.startUtc || new Date().toISOString()).replace(/[:.]/g, '-'); return `${P.pid}_S${P.session}_${c}_${ts}`; }
+function fileBase() { const c = log.meta.condition || P.cond; const ts = (log.meta.startUtc || new Date().toISOString()).replace(/[:.]/g, '-'); return `${P.pid}_S${P.session}_${c}_${ts}`; }
 function backupTrials() { try { localStorage.setItem('preadapt_last_trials', JSON.stringify({ meta: log.meta, trials: log.trials, events: log.events })); } catch {} }
 function download(name, text, type = 'text/csv') {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
 async function uploadAll() { // 若由 server.py 提供页面，自动保存到电脑的 data/ 目录
-  const files = { 'trials.csv': toCSV(log.trials), 'frames.csv': FRAME_HEADER + '\n' + log.frames.join('\n') + '\n', 'events.csv': toCSV(log.events), 'mae.csv': toCSV(log.mae), 'session.json': JSON.stringify(log.meta, null, 2) };
+  log.meta.ssqPost = readSSQ('ssqPost');
+  const files = { 'ssq.csv': '\ufeff' + toCSV(ssqRows()), 'params.csv': '\ufeff' + toCSV(paramRows()), 'trials.csv': toCSV(log.trials), 'frames.csv': FRAME_HEADER + '\n' + log.frames.join('\n') + '\n', 'events.csv': toCSV(log.events), 'mae.csv': toCSV(log.mae), 'session.json': JSON.stringify(log.meta, null, 2) };
   let ok = 0;
   for (const [suffix, text] of Object.entries(files)) {
     if (!text) continue;
@@ -659,7 +674,7 @@ async function runDotsPreview() {
   state.running = true; state.previewOnly = true; state.aborted = false;
   const cond = P.cond === 'NoAdapt' ? 'Approaching' : P.cond;
   placeRigAtSegment(0);
-  await waitConfirm(['Dots 预览：' + COND_CN[cond], '扣扳机 / 按 Enter 播放 ' + P.adaptDur + ' s', '（条件取“手动条件”的选择）']);
+  await waitConfirm(['Dots 预览：' + COND_CN[cond], '扣扳机 / 按 Enter 播放 ' + P.adaptDur + ' s', '（条件取“实验条件”的选择）']);
   while (!state.aborted) {
     await runAdapter(cond);
     await waitConfirm(['预览结束', '扣扳机再播放一次；B 键 / Esc 退出']);
@@ -672,8 +687,7 @@ async function runSession() {
   Object.assign(log, { trials: [], frames: [], events: [], mae: [] });
   state.running = true; state.aborted = false; state.trial = 0;
   log.meta = {
-    version: VERSION, startUtc: new Date().toISOString(), condition: cond, participant: P.pid, participantNumber: P.pnum,
-    session: P.session, params: { ...P }, ssqPre: readSSQ('ssqPre'), userAgent: navigator.userAgent,
+    version: VERSION, startUtc: new Date().toISOString(), condition: cond, participant: P.pid,     session: P.session, params: { ...P }, ssqPre: readSSQ('ssqPre'), userAgent: navigator.userAgent,
     xr: renderer.xr.isPresenting, frameRate: renderer.xr.getSession()?.frameRate ?? null, segmentStarts_m: segStarts,
   };
   placeRigAtSegment(0);
@@ -752,6 +766,15 @@ async function finish(hasData) {
 document.getElementById('dlTrials').onclick = () => download(fileBase() + '_trials.csv', toCSV(log.trials));
 document.getElementById('dlFrames').onclick = () => download(fileBase() + '_frames.csv', FRAME_HEADER + '\n' + log.frames.join('\n') + '\n');
 document.getElementById('dlEvents').onclick = () => download(fileBase() + '_events.csv', toCSV(log.events) + (log.mae.length ? '\n' + toCSV(log.mae) : ''));
+function stampBase() { return log.meta.startUtc ? fileBase() : `${P.pid}_S${P.session}_${P.cond}_${new Date().toISOString().replace(/[:.]/g, '-')}`; }
+document.getElementById('dlSSQ').onclick = () => download(stampBase() + '_ssq.csv', '\ufeff' + toCSV(ssqRows()));
+document.getElementById('dlParams').onclick = () => download(stampBase() + '_params.csv', '\ufeff' + toCSV(paramRows()));
+document.getElementById('dlParamsJson').onclick = () => download(stampBase() + '_params.json', JSON.stringify({ version: VERSION, savedUtc: new Date().toISOString(), params: P }, null, 2), 'application/json');
+document.getElementById('dlAll').onclick = () => {
+  log.meta.ssqPost = readSSQ('ssqPost');
+  download(stampBase() + '_all.json', JSON.stringify({ version: VERSION, exportedUtc: new Date().toISOString(), participant: P.pid, session: P.session, condition: log.meta.condition || P.cond,
+    params: P, ssq: { pre: readSSQ('ssqPre'), post: readSSQ('ssqPost') }, session_meta: log.meta, trials: log.trials, events: log.events, mae: log.mae }, null, 2), 'application/json');
+};
 document.getElementById('dlMeta').onclick = async () => {
   log.meta.ssqPost = readSSQ('ssqPost');
   download(fileBase() + '_session.json', JSON.stringify(log.meta, null, 2), 'application/json');
@@ -764,8 +787,8 @@ let xrSupported = false;
 function updateStatus() {
   const c = activeCondition();
   statusEl.textContent = (xrSupported ? '✓ 支持 WebXR，可以进入 VR。' : '✗ 当前浏览器不支持 immersive-vr（在 Quest 浏览器中通过 https 或 localhost 打开）。可以先用桌面测试。') +
-    `\n本次 session 条件：${COND_CN[c]}（被试 ${P.pid}，编号 ${P.pnum}，第 ${P.session} 次）` +
-    (c === 'NoAdapt' ? '\n注意：这个条件没有 dots，适应阶段只显示白色注视点。想看 dots 请用「预览 dots」，或把条件分配改成手动。' : '');
+    `\n本次 session 条件：${COND_CN[c]}（被试 ${P.pid}，第 ${P.session} 次）` +
+    (c === 'NoAdapt' ? '\n注意：这个条件没有 dots，适应阶段只显示白色注视点。想看 dots 请用「预览 dots」。' : '');
 }
 async function prepare() { saveParams(); buildWorld(); buildDots(); }
 
