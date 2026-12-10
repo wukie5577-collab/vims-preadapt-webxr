@@ -1,5 +1,7 @@
 # 短时 Pre-adaptation 晕动实验（WebXR，Quest 3 浏览器直接运行）
 
+界面、按钮、VR 内提示和问卷均为中英文对照。The interface, buttons, in-VR prompts and questionnaire are bilingual (Chinese / English).
+
 ## 文件
 - `index.html` + `app.js`：实验程序（three.js r160，已放在 `lib/`，不需要联网）
 - `server.py`：本地服务器，提供页面并把数据自动存到 `data/`

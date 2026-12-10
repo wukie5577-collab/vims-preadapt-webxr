@@ -2,71 +2,72 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]
+const G1 = '被试 / Session  Participant / Session', G2 = '时间  Timing', G3 = 'Dots（论文参数）  Dots (paper parameters)', G4 = '致晕飞行  Nauseogenic flight', G5 = '场景  Scene';
 const SCHEMA = [
-  ['pid', '被试 ID', 'P01', 'text', '', '被试 / Session'],
-  ['session', '第几次 session', 1, 'int', '从 1 开始', '被试 / Session'],
-  ['cond', '实验条件', 'NoAdapt', ['NoAdapt:无适应(注视点)', 'StaticDots:静止 dots', 'Approaching:靠近 dots', 'Receding:远离 dots'], '每次 session 手动选择', '被试 / Session'],
-  ['nTrials', 'Trial 数', 12, 'int', '12 × 5 s = 60 s，与论文飞行时长一致', '被试 / Session'],
-  ['stopFms', '停止阈值 FMS ≥', 15, 'int', '达到即结束 session', '被试 / Session'],
-  ['maeProbes', 'MAE 检验 trial 数', 0, 'int', '主 trial 后；0 = 不做', '被试 / Session'],
+  ['pid', '被试 ID  Participant ID', 'P01', 'text', '', G1],
+  ['session', '第几次 session  Session no.', 1, 'int', '从 1 开始  Starts at 1', G1],
+  ['cond', '实验条件  Condition', 'NoAdapt', ['NoAdapt:无适应（注视点） No adaptation (fixation)', 'StaticDots:静止 dots  Static dots', 'Approaching:靠近 dots  Approaching dots', 'Receding:远离 dots  Receding dots'], '每次 session 手动选择  Chosen manually for each session', G1],
+  ['nTrials', 'Trial 数  Number of trials', 12, 'int', '12 × 5 s = 60 s，与论文飞行时长一致  Matches the 60-s flight in the paper', G1],
+  ['stopFms', '停止阈值 FMS ≥  Stop threshold FMS ≥', 15, 'int', '达到即结束 session  Session ends when reached', G1],
+  ['maeProbes', 'MAE 检验 trial 数  MAE probe trials', 0, 'int', '主 trial 后；0 = 不做  After main trials; 0 = none', G1],
 
-  ['preBlank', '适应前黑屏 (s)', 0.5, 'num', '', '时间'],
-  ['adaptDur', '适应刺激时长 (s)', 3, 'num', '', '时间'],
-  ['flightDur', '飞行时长 (s)', 5, 'num', '', '时间'],
-  ['postBlank', '飞行后黑屏 (s)', 0.2, 'num', '', '时间'],
-  ['iti', 'ITI (s)', 1.0, 'num', '', '时间'],
-  ['ratingTimeout', '打分超时 (s)', 15, 'num', '0 = 不超时', '时间'],
-  ['fmsStartPrev', 'FMS 起始值 = 上次评分', true, 'bool', '不勾选则每次从 0', '时间'],
-  ['maeTestDur', 'MAE 检验静止点时长 (s)', 1, 'num', '', '时间'],
+  ['preBlank', '适应前黑屏 (s)  Blank before adaptation (s)', 0.5, 'num', '', G2],
+  ['adaptDur', '适应刺激时长 (s)  Adaptation duration (s)', 3, 'num', '', G2],
+  ['flightDur', '飞行时长 (s)  Flight duration (s)', 5, 'num', '', G2],
+  ['postBlank', '飞行后黑屏 (s)  Blank after flight (s)', 0.2, 'num', '', G2],
+  ['iti', 'ITI (s)  Inter-trial interval (s)', 1.0, 'num', '', G2],
+  ['ratingTimeout', '打分超时 (s)  Rating timeout (s)', 15, 'num', '0 = 不超时  0 = no timeout', G2],
+  ['fmsStartPrev', 'FMS 起始值 = 上次评分  FMS starts at previous rating', true, 'bool', '不勾选则每次从 0  Unchecked: starts at 0', G2],
+  ['maeTestDur', 'MAE 检验静止点时长 (s)  MAE test duration (s)', 1, 'num', '', G2],
 
-  ['nDots', '点数', 100, 'int', '', 'Dots（论文参数）'],
-  ['rMin', '最近距离 rMin (m)', 3, 'num', '', 'Dots（论文参数）'],
-  ['rMax', '最远距离 rMax (m)', 8, 'num', '', 'Dots（论文参数）'],
-  ['cone', '圆锥半角 (°)', 40, 'num', '', 'Dots（论文参数）'],
-  ['exclusion', '中央排除半角 (°)', 0, 'num', '0 = full；>0 = peripheral', 'Dots（论文参数）'],
-  ['sizeMin', '最小视角 (°)', 0.10, 'num', '生成时', 'Dots（论文参数）'],
-  ['sizeMax', '最大视角 (°)', 0.20, 'num', '生成时', 'Dots（论文参数）'],
-  ['sizeJit', '大小随机 ±', 0.20, 'num', '0.2 = ±20%', 'Dots（论文参数）'],
-  ['dotSpeed', '点径向速度 (m/s)', 6, 'num', '论文中 = V0', 'Dots（论文参数）'],
-  ['envT', '透明度包络周期 T (s)', 3, 'num', 'sin² 包络', 'Dots（论文参数）'],
-  ['gateN', '每 N 帧显示 1 帧', 3, 'int', '论文 = 3；1 = 连续', 'Dots（论文参数）'],
-  ['deskDotScale', '桌面模式点放大倍数', 15, 'num', '仅桌面测试；VR 中始终用论文大小', 'Dots（论文参数）'],
-  ['fixSize', '注视十字大小 (°)', 3, 'num', '视角，不随距离变', 'Dots（论文参数）'],
-  ['fixDist', '注视十字距离 (m)', 5.5, 'num', '默认 = (rMin + rMax) / 2', 'Dots（论文参数）'],
-  ['fixAll', 'dots 条件也显示注视十字', true, 'bool', '不勾选则只有无适应条件显示十字', 'Dots（论文参数）'],
+  ['nDots', '点数  Number of dots', 100, 'int', '', G3],
+  ['rMin', '最近距离 rMin (m)  Nearest distance rMin (m)', 3, 'num', '', G3],
+  ['rMax', '最远距离 rMax (m)  Farthest distance rMax (m)', 8, 'num', '', G3],
+  ['cone', '圆锥半角 (°)  Cone half-angle (°)', 40, 'num', '', G3],
+  ['exclusion', '中央排除半角 (°)  Central exclusion half-angle (°)', 0, 'num', '0 = full；>0 = peripheral', G3],
+  ['sizeMin', '最小视角 (°)  Min. angular size (°)', 0.10, 'num', '生成时  At generation', G3],
+  ['sizeMax', '最大视角 (°)  Max. angular size (°)', 0.20, 'num', '生成时  At generation', G3],
+  ['sizeJit', '大小随机 ±  Size jitter ±', 0.20, 'num', '0.2 = ±20%', G3],
+  ['dotSpeed', '点径向速度 (m/s)  Radial dot speed (m/s)', 6, 'num', '论文中 = V0  = V0 in the paper', G3],
+  ['envT', '透明度包络周期 T (s)  Opacity envelope period T (s)', 3, 'num', 'sin² 包络  sin² envelope', G3],
+  ['gateN', '每 N 帧显示 1 帧  Show 1 of every N frames', 3, 'int', '论文 = 3；1 = 连续  Paper = 3; 1 = continuous', G3],
+  ['deskDotScale', '桌面模式点放大倍数  Desktop dot scale', 15, 'num', '仅桌面测试；VR 中始终用论文大小  Desktop only; VR always uses paper size', G3],
+  ['fixSize', '注视十字大小 (°)  Fixation cross size (°)', 3, 'num', '视角，不随距离变  Visual angle, independent of distance', G3],
+  ['fixDist', '注视十字距离 (m)  Fixation cross distance (m)', 5.5, 'num', '默认 = (rMin + rMax) / 2  Default = (rMin + rMax) / 2', G3],
+  ['fixAll', 'dots 条件也显示注视十字  Show fixation in dot conditions', true, 'bool', '不勾选则只有无适应条件显示十字  Unchecked: only in No adaptation', G3],
 
-  ['speed', '基础前进速度 (m/s)', 12, 'num', '越快光流越强', '致晕飞行'],
-  ['speedOscA', '速度波动幅度（比例）', 0.35, 'num', '0.35 = ±35%', '致晕飞行'],
-  ['speedOscF', '速度波动频率 (Hz)', 0.5, 'num', '', '致晕飞行'],
-  ['pulseDv', '加速脉冲 Δv (m/s)', 8, 'num', '0 = 无', '致晕飞行'],
-  ['pulseTimes', '脉冲时刻 (s)', '1.5,3.5', 'text', '逗号分隔', '致晕飞行'],
-  ['pulseW', '脉冲宽度 (s)', 0.35, 'num', '', '致晕飞行'],
-  ['rollA', 'Roll 幅度 (°)', 15, 'num', '', '致晕飞行'],
-  ['rollF', 'Roll 频率 (Hz)', 0.2, 'num', '0.1–0.3 Hz 最致晕', '致晕飞行'],
-  ['yawA', 'Yaw 幅度 (°)', 10, 'num', '', '致晕飞行'],
-  ['yawF', 'Yaw 频率 (Hz)', 0.2, 'num', '', '致晕飞行'],
-  ['pitchA', 'Pitch 幅度 (°)', 5, 'num', '', '致晕飞行'],
-  ['pitchF', 'Pitch 频率 (Hz)', 0.25, 'num', '', '致晕飞行'],
-  ['bobA', '上下颠簸 (m)', 0.06, 'num', '', '致晕飞行'],
-  ['bobF', '颠簸频率 (Hz)', 1.6, 'num', '1–2 Hz', '致晕飞行'],
-  ['swayA', '左右摆动 (m)', 0.25, 'num', '', '致晕飞行'],
-  ['swayF', '摆动频率 (Hz)', 0.3, 'num', '', '致晕飞行'],
-  ['jitPos', '镜头抖动位置 (m)', 0.02, 'num', '', '致晕飞行'],
-  ['jitRot', '镜头抖动角度 (°)', 0.8, 'num', '', '致晕飞行'],
-  ['jitF', '抖动基频 (Hz)', 6, 'num', '', '致晕飞行'],
-  ['rampIn', '振荡淡入 (s)', 0.2, 'num', '0 = 突然开始', '致晕飞行'],
+  ['speed', '基础前进速度 (m/s)  Base forward speed (m/s)', 12, 'num', '越快光流越强  Faster = stronger optic flow', G4],
+  ['speedOscA', '速度波动幅度（比例）  Speed oscillation (fraction)', 0.35, 'num', '0.35 = ±35%', G4],
+  ['speedOscF', '速度波动频率 (Hz)  Speed oscillation freq. (Hz)', 0.5, 'num', '', G4],
+  ['pulseDv', '加速脉冲 Δv (m/s)  Acceleration pulse Δv (m/s)', 8, 'num', '0 = 无  0 = none', G4],
+  ['pulseTimes', '脉冲时刻 (s)  Pulse times (s)', '1.5,3.5', 'text', '逗号分隔  Comma-separated', G4],
+  ['pulseW', '脉冲宽度 (s)  Pulse width (s)', 0.35, 'num', '', G4],
+  ['rollA', 'Roll 幅度 (°)  Roll amplitude (°)', 15, 'num', '', G4],
+  ['rollF', 'Roll 频率 (Hz)  Roll frequency (Hz)', 0.2, 'num', '0.1–0.3 Hz 最致晕  Most nauseogenic', G4],
+  ['yawA', 'Yaw 幅度 (°)  Yaw amplitude (°)', 10, 'num', '', G4],
+  ['yawF', 'Yaw 频率 (Hz)  Yaw frequency (Hz)', 0.2, 'num', '', G4],
+  ['pitchA', 'Pitch 幅度 (°)  Pitch amplitude (°)', 5, 'num', '', G4],
+  ['pitchF', 'Pitch 频率 (Hz)  Pitch frequency (Hz)', 0.25, 'num', '', G4],
+  ['bobA', '上下颠簸 (m)  Vertical bob (m)', 0.06, 'num', '', G4],
+  ['bobF', '颠簸频率 (Hz)  Bob frequency (Hz)', 1.6, 'num', '1–2 Hz', G4],
+  ['swayA', '左右摆动 (m)  Lateral sway (m)', 0.25, 'num', '', G4],
+  ['swayF', '摆动频率 (Hz)  Sway frequency (Hz)', 0.3, 'num', '', G4],
+  ['jitPos', '镜头抖动位置 (m)  Camera jitter, position (m)', 0.02, 'num', '', G4],
+  ['jitRot', '镜头抖动角度 (°)  Camera jitter, rotation (°)', 0.8, 'num', '', G4],
+  ['jitF', '抖动基频 (Hz)  Jitter base frequency (Hz)', 6, 'num', '', G4],
+  ['rampIn', '振荡淡入 (s)  Oscillation ramp-in (s)', 0.2, 'num', '0 = 突然开始  0 = abrupt onset', G4],
 
-  ['tunnelR', '隧道半径 (m)', 3, 'num', '越窄光流越强', '场景'],
-  ['bend', '路径弯曲 (m / 20 m)', 6, 'num', '0 = 直线', '场景'],
-  ['nSegments', '不同路段数', 6, 'int', '每个 trial 按顺序轮换', '场景'],
-  ['seed', '随机种子', 1, 'int', '所有条件相同', '场景'],
-  ['ringEvery', '光环间距 (m)', 6, 'num', '', '场景'],
-  ['fogFar', '雾远端 (m)', 90, 'num', '', '场景'],
-  ['fps', '目标帧率 (Hz)', 90, 'int', 'Quest 3: 72/90/120', '场景'],
+  ['tunnelR', '隧道半径 (m)  Tunnel radius (m)', 3, 'num', '越窄光流越强  Narrower = stronger optic flow', G5],
+  ['bend', '路径弯曲 (m / 20 m)  Path curvature (m per 20 m)', 6, 'num', '0 = 直线  0 = straight', G5],
+  ['nSegments', '不同路段数  Number of path segments', 6, 'int', '每个 trial 按顺序轮换  Rotated across trials', G5],
+  ['seed', '随机种子  Random seed', 1, 'int', '所有条件相同  Same for all conditions', G5],
+  ['ringEvery', '光环间距 (m)  Ring spacing (m)', 6, 'num', '', G5],
+  ['fogFar', '雾远端 (m)  Fog far distance (m)', 90, 'num', '', G5],
+  ['fps', '目标帧率 (Hz)  Target frame rate (Hz)', 90, 'int', 'Quest 3: 72/90/120', G5],
 ];
 const DEFAULTS = Object.fromEntries(SCHEMA.map(s => [s[0], s[2]]));
 const LS_KEY = 'preadapt_params_v3';  // 删除的参数在旧缓存里会被忽略
@@ -93,7 +94,7 @@ function buildForm() {
       let inp;
       if (Array.isArray(type)) {
         inp = document.createElement('select');
-        for (const o of type) { const [v, t] = o.split(':'); const op = document.createElement('option'); op.value = v; op.textContent = t; inp.appendChild(op); }
+        for (const o of type) { const k = o.indexOf(':'); const v = o.slice(0, k), t = o.slice(k + 1); const op = document.createElement('option'); op.value = v; op.textContent = t; inp.appendChild(op); }
         inp.value = P[key];
       } else {
         inp = document.createElement('input');
@@ -115,7 +116,8 @@ function buildForm() {
 }
 
 // ------------------------------------------------------------------ 条件（手动选择）
-const COND_CN = { NoAdapt: '无适应（注视点）', StaticDots: '静止 dots', Approaching: '靠近 dots', Receding: '远离 dots' };
+const COND_CN = { NoAdapt: '无适应（注视点） No adaptation (fixation)', StaticDots: '静止 dots  Static dots', Approaching: '靠近 dots  Approaching dots', Receding: '远离 dots  Receding dots' };
+const COND_SHORT = { NoAdapt: ['无适应', 'No adaptation'], StaticDots: ['静止 dots', 'Static dots'], Approaching: ['靠近 dots', 'Approaching dots'], Receding: ['远离 dots', 'Receding dots'] };
 function activeCondition() { return P.cond in COND_CN ? P.cond : 'NoAdapt'; }
 
 // ------------------------------------------------------------------ SSQ (Kennedy et al., 1993)
@@ -459,14 +461,21 @@ const panel = (() => {
   return {
     message(lines) {
       bg(); g.fillStyle = '#e8eaee'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      lines.forEach((l, i) => { g.font = font(i === 0 ? 46 : 34, i === 0 ? 700 : 400); g.fillText(l, 512, 256 + (i - (lines.length - 1) / 2) * 70); });
+      const sp = lines.length > 5 ? 54 : 64;
+      lines.forEach((l, i) => {
+        const head = i < 2 && lines.length > 2; // 前两行是中英文标题
+        g.font = font(head ? (i === 0 ? 42 : 32) : 27, head ? 700 : 400);
+        g.fillStyle = head ? '#e8eaee' : (i % 2 === 0 ? '#e8eaee' : '#9aa1ad');
+        g.fillText(l, 512, 256 + (i - (lines.length - 1) / 2) * sp);
+      });
       tex.needsUpdate = true; place(); mesh.visible = true;
     },
     fms(v) {
       bg(); g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillStyle = '#e8eaee'; g.font = font(40, 700); g.fillText('现在有多恶心 / 不舒服？', 512, 70);
-      g.font = font(96, 800); g.fillStyle = '#4fb3e8'; g.fillText(String(v), 512, 175);
-      const x0 = 72, w = 880, y = 290;
+      g.fillStyle = '#e8eaee'; g.font = font(38, 700); g.fillText('现在有多恶心 / 不舒服？', 512, 50);
+      g.fillStyle = '#9aa1ad'; g.font = font(28, 500); g.fillText('How sick or uncomfortable do you feel right now?', 512, 92);
+      g.font = font(84, 800); g.fillStyle = '#4fb3e8'; g.fillText(String(v), 512, 170);
+      const x0 = 72, w = 880, y = 270;
       for (let i = 0; i <= 20; i++) {
         const x = x0 + w * i / 20;
         g.fillStyle = i <= v ? (i >= 15 ? '#ff7a1a' : '#4fb3e8') : '#3a404c';
@@ -474,20 +483,27 @@ const panel = (() => {
         g.fillStyle = '#9aa1ad'; g.font = font(22);
         if (i % 5 === 0) g.fillText(String(i), x, y + 50);
       }
-      g.font = font(26); g.fillStyle = '#9aa1ad'; g.textAlign = 'left'; g.fillText('0 = 完全没有不适', x0 - 15, 400);
-      g.textAlign = 'right'; g.fillText('20 = 非常恶心，快要吐了', x0 + w + 15, 400);
-      g.textAlign = 'center'; g.fillStyle = '#cfd3da'; g.fillText('摇杆左右调整，扣扳机确认', 512, 462);
+      g.font = font(24); g.fillStyle = '#9aa1ad'; g.textAlign = 'left';
+      g.fillText('0 = 完全没有不适', x0 - 15, 365); g.fillText('No sickness at all', x0 - 15, 395);
+      g.textAlign = 'right'; g.fillText('20 = 非常恶心，快要吐了', x0 + w + 15, 365); g.fillText('Frank sickness', x0 + w + 15, 395);
+      g.textAlign = 'center'; g.fillStyle = '#cfd3da'; g.font = font(25);
+      g.fillText('摇杆左右调整，扣扳机确认', 512, 445); g.fillText('Thumbstick left/right to adjust, trigger to confirm', 512, 478);
       tex.needsUpdate = true; mesh.visible = true;
     },
     choice(q, opts, sel) {
       bg(); g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillStyle = '#e8eaee'; g.font = font(40, 700); g.fillText(q, 512, 100);
+      const [qc, qe] = q.split('\n');
+      g.fillStyle = '#e8eaee'; g.font = font(38, 700); g.fillText(qc, 512, 75);
+      if (qe) { g.fillStyle = '#9aa1ad'; g.font = font(28, 500); g.fillText(qe, 512, 118); }
       opts.forEach((o, i) => {
         const x = 512 + (i - (opts.length - 1) / 2) * 300;
-        g.fillStyle = i === sel ? '#4fb3e8' : '#2a2f3a'; g.beginPath(); g.roundRect(x - 130, 200, 260, 110, 18); g.fill();
-        g.fillStyle = i === sel ? '#04121c' : '#e8eaee'; g.font = font(38, 700); g.fillText(o, x, 255);
+        const [oc, oe] = o.split('\n');
+        g.fillStyle = i === sel ? '#4fb3e8' : '#2a2f3a'; g.beginPath(); g.roundRect(x - 130, 180, 260, 130, 18); g.fill();
+        g.fillStyle = i === sel ? '#04121c' : '#e8eaee'; g.font = font(36, 700); g.fillText(oc, x, 228);
+        if (oe) { g.font = font(26, 500); g.fillText(oe, x, 272); }
       });
-      g.font = font(26); g.fillStyle = '#cfd3da'; g.fillText('摇杆左右选择，扣扳机确认', 512, 430);
+      g.font = font(25); g.fillStyle = '#cfd3da';
+      g.fillText('摇杆左右选择，扣扳机确认', 512, 400); g.fillText('Thumbstick left/right to choose, trigger to confirm', 512, 435);
       tex.needsUpdate = true; mesh.visible = true;
     },
     place,
@@ -670,10 +686,10 @@ async function waitConfirm(lines) {
 async function runPreview() {
   state.running = true; state.previewOnly = true; state.aborted = false;
   placeRigAtSegment(0);
-  await waitConfirm(['飞行预览', '扣扳机 / 按 Enter 播放 5 s 飞行']);
+  await waitConfirm(['飞行预览', 'Flight preview', '扣扳机 / 按 Enter 播放 5 s 飞行', 'Trigger / Enter: play the 5-s flight']);
   while (!state.aborted) {
     await runFlight(0);
-    await waitConfirm(['预览结束', '扣扳机再播放一次；B 键 / Esc 退出']);
+    await waitConfirm(['预览结束', 'Preview finished', '扣扳机再播放一次；B 键 / Esc 退出', 'Trigger: play again; B / Esc: exit']);
   }
   finish(false);
 }
@@ -682,10 +698,10 @@ async function runDotsPreview() {
   state.running = true; state.previewOnly = true; state.aborted = false;
   const cond = P.cond === 'NoAdapt' ? 'Approaching' : P.cond;
   placeRigAtSegment(0);
-  await waitConfirm(['Dots 预览：' + COND_CN[cond], '扣扳机 / 按 Enter 播放 ' + P.adaptDur + ' s', '（条件取“实验条件”的选择）']);
+  await waitConfirm(['Dots 预览：' + COND_SHORT[cond][0], 'Dots preview: ' + COND_SHORT[cond][1], '扣扳机 / 按 Enter 播放 ' + P.adaptDur + ' s（条件取“实验条件”的选择）', 'Trigger / Enter: play ' + P.adaptDur + ' s (uses the selected condition)']);
   while (!state.aborted) {
     await runAdapter(cond);
-    await waitConfirm(['预览结束', '扣扳机再播放一次；B 键 / Esc 退出']);
+    await waitConfirm(['预览结束', 'Preview finished', '扣扳机再播放一次；B 键 / Esc 退出', 'Trigger: play again; B / Esc: exit']);
   }
   finish(false);
 }
@@ -701,7 +717,7 @@ async function runSession() {
   placeRigAtSegment(0);
   showScene(false);
   logEvent('session_ready', cond);
-  await waitConfirm(['准备好后扣扳机开始', '每次：先看点 → 再看一段飞行 → 给恶心程度打分', '任何时候想停止，请按 B/Y 键或摘下头显']);
+  await waitConfirm(['准备好后扣扳机开始', 'Pull the trigger when ready', '每次：先看点 → 再看一段飞行 → 给恶心程度打分', 'Each trial: dots → a short flight → rate your sickness', '任何时候想停止，请按 B/Y 键或摘下头显', 'To stop at any time, press B/Y or remove the headset']);
   logEvent('session_start', cond);
 
   let lastFms = 0, stopped = false;
@@ -731,15 +747,15 @@ async function runSession() {
   }
 
   if (!stopped && !state.aborted && P.maeProbes > 0 && cond !== 'NoAdapt') {
-    await waitConfirm(['接下来：判断点的运动方向', '先看一段运动的点，再看静止的点', '请回答静止的点“看起来”在怎么动']);
+    await waitConfirm(['接下来：判断点的运动方向', 'Next: judge the motion of the dots', '先看一段运动的点，再看静止的点，请回答静止的点“看起来”在怎么动', 'Moving dots, then static dots: how do the static dots appear to move?']);
     for (let i = 1; i <= P.maeProbes && !state.aborted; i++) {
       state.trial = 1000 + i;
       setPhase('mae_blank'); placeRigAtSegment(0); await waitSec(P.preBlank);
       setPhase('mae_adapt'); const tA = nowS(); await runAdapter(cond);
       setPhase('mae_test'); const tT = nowS(); startDots('Static'); if (P.fixAll) showFixation(true); await waitSec(P.maeTestDur); stopDots(); showFixation(false);
       setPhase('mae_response');
-      const c = await askChoice('静止的点看起来在…', ['靠近', '不动', '远离']);
-      log.mae.push({ participant: P.pid, session: P.session, condition: cond, probe: i, t_adapt: tA.toFixed(4), t_test: tT.toFixed(4), response: c.value, rt: c.rt });
+      const c = await askChoice('静止的点看起来在…\nThe static dots appear to be…', ['靠近\nApproaching', '不动\nNot moving', '远离\nReceding']);
+      log.mae.push({ participant: P.pid, session: P.session, condition: cond, probe: i, t_adapt: tA.toFixed(4), t_test: tT.toFixed(4), response: (c.value || '').split('\n')[1] || c.value, rt: c.rt });
       setPhase('iti'); await waitSec(P.iti);
     }
   }
@@ -750,7 +766,7 @@ async function runSession() {
   log.meta.lastFms = lastFms;
   logEvent('session_end', state.aborted ? 'aborted' : stopped ? 'stop_rule' : 'completed');
   state.aborted = false;
-  if (state.desktop || renderer.xr.isPresenting) await waitConfirm(['实验结束，谢谢！', '请摘下头显', '（扣扳机 / Enter 返回）']);
+  if (state.desktop || renderer.xr.isPresenting) await waitConfirm(['实验结束，谢谢！', 'Session finished, thank you!', '请摘下头显（扣扳机 / Enter 返回）', 'Please remove the headset (trigger / Enter to return)']);
   finish(true);
 }
 
@@ -763,10 +779,10 @@ async function finish(hasData) {
   const box = document.getElementById('resultBox'); box.style.display = 'block';
   const fmsList = log.trials.map(t => t.fms === '' ? '–' : t.fms).join(', ');
   document.getElementById('resultText').textContent =
-    `条件：${COND_CN[log.meta.condition]}　完成 trial：${log.meta.trialsCompleted}/${P.nTrials}` +
-    `${log.meta.stoppedByRule ? '（达到停止阈值）' : ''}${log.meta.aborted ? '（中止：' + log.meta.abortReason + '）' : ''}\nFMS：${fmsList}\n帧记录：${log.frames.length} 行`;
+    `条件 Condition：${COND_CN[log.meta.condition]}\n完成 trial  Trials completed：${log.meta.trialsCompleted}/${P.nTrials}` +
+    `${log.meta.stoppedByRule ? '（达到停止阈值 stop threshold reached）' : ''}${log.meta.aborted ? '（中止 aborted：' + log.meta.abortReason + '）' : ''}\nFMS：${fmsList}\n帧记录 Frame rows：${log.frames.length}`;
   const n = await uploadAll();
-  document.getElementById('resultText').textContent += n ? `\n已自动保存 ${n} 个文件到电脑的 data/ 目录。` : '\n（未连接 server.py，请点下面按钮下载数据）';
+  document.getElementById('resultText').textContent += n ? `\n已自动保存 ${n} 个文件到电脑的 data/ 目录。 ${n} files saved automatically to data/ on the computer.` : '\n（未连接 server.py，请点下面按钮下载数据）(server.py not connected: use the buttons below to download the data)';
   window.scrollTo(0, 0);
 }
 
@@ -794,9 +810,10 @@ const statusEl = document.getElementById('status');
 let xrSupported = false;
 function updateStatus() {
   const c = activeCondition();
-  statusEl.textContent = (xrSupported ? '✓ 支持 WebXR，可以进入 VR。' : '✗ 当前浏览器不支持 immersive-vr（在 Quest 浏览器中通过 https 或 localhost 打开）。可以先用桌面测试。') +
-    `\n本次 session 条件：${COND_CN[c]}（被试 ${P.pid}，第 ${P.session} 次）` +
-    (c === 'NoAdapt' ? '\n注意：这个条件没有 dots，适应阶段只显示白色注视点。想看 dots 请用「预览 dots」。' : '');
+  statusEl.textContent = (xrSupported ? '✓ 支持 WebXR，可以进入 VR。 WebXR supported: ready to enter VR.' :
+      '✗ 当前浏览器不支持 immersive-vr（在 Quest 浏览器中通过 https 或 localhost 打开），可以先用桌面测试。\n✗ This browser does not support immersive-vr (open it in the Quest browser over https or localhost). Desktop test is available.') +
+    `\n本次 session 条件：${COND_SHORT[c][0]}（被试 ${P.pid}，第 ${P.session} 次）\nThis session: ${COND_SHORT[c][1]} (participant ${P.pid}, session ${P.session})` +
+    (c === 'NoAdapt' ? '\n注意：这个条件没有 dots，适应阶段只显示注视十字。想看 dots 请用「预览 dots」。\nNote: this condition has no dots, only the fixation cross. Use "Preview dots" to see the dots.' : '');
 }
 async function prepare() { saveParams(); buildWorld(); buildDots(); }
 
@@ -817,14 +834,14 @@ async function enterDesktop(fn) {
   fn();
 }
 
-document.getElementById('btnVR').onclick = () => enterVR(runSession).catch(e => { statusEl.textContent = '进入 VR 失败：' + e.message; });
+document.getElementById('btnVR').onclick = () => enterVR(runSession).catch(e => { statusEl.textContent = '进入 VR 失败 Failed to enter VR：' + e.message; });
 document.getElementById('btnDesk').onclick = () => enterDesktop(runSession);
-document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(runPreview) : enterDesktop(runPreview)).catch(e => { statusEl.textContent = '失败：' + e.message; });
-document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = '失败：' + e.message; });
+document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(runPreview) : enterDesktop(runPreview)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
+document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
 document.getElementById('btnReset').onclick = () => { P = { ...DEFAULTS }; saveParams(); buildForm(); updateStatus(); };
 
 buildForm(); buildSSQ('ssqPre'); buildSSQ('ssqPost');
-document.getElementById('ver').textContent = '版本 v' + VERSION;
+document.getElementById('ver').textContent = '版本 Version v' + VERSION;
 (async () => {
   try { xrSupported = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')); } catch { xrSupported = false; }
   document.getElementById('btnVR').disabled = !xrSupported;
