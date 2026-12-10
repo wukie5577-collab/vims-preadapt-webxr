@@ -2,15 +2,17 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '1.6.0';
+const VERSION = '2.0.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]
+const G6 = 'Czuba 模式（Czuba et al., 2011）  Czuba mode', G7 = '后效测试（motion nulling）  MAE test (motion nulling)';
 const G1 = '被试 / Session  Participant / Session', G2 = '时间  Timing', G3 = 'Dots（论文参数）  Dots (paper parameters)', G4 = '致晕飞行  Nauseogenic flight', G5 = '场景  Scene';
 const SCHEMA = [
   ['pid', '被试 ID  Participant ID', 'P01', 'text', '', G1],
   ['session', '第几次 session  Session no.', 1, 'int', '从 1 开始  Starts at 1', G1],
   ['cond', '实验条件  Condition', 'NoAdapt', ['NoAdapt:无适应（注视点） No adaptation (fixation)', 'StaticDots:静止 dots  Static dots', 'Approaching:靠近 dots  Approaching dots', 'Receding:远离 dots  Receding dots'], '每次 session 手动选择  Chosen manually for each session', G1],
+  ['adapter', '适应刺激类型  Adapter type', 'paper', ['paper:原论文 dots  Paper dots', 'czuba:Czuba 2011 复刻  Czuba 2011 replication'], 'Czuba：双眼分视立体镜，只有视差变化  Dichoptic stereogram, disparity only', G1],
   ['nTrials', 'Trial 数  Number of trials', 12, 'int', '12 × 5 s = 60 s，与论文飞行时长一致  Matches the 60-s flight in the paper', G1],
   ['stopFms', '停止阈值 FMS ≥  Stop threshold FMS ≥', 15, 'int', '达到即结束 session  Session ends when reached', G1],
   ['maeProbes', 'MAE 检验 trial 数  MAE probe trials', 0, 'int', '主 trial 后；0 = 不做  After main trials; 0 = none', G1],
@@ -68,6 +70,28 @@ const SCHEMA = [
   ['ringEvery', '光环间距 (m)  Ring spacing (m)', 6, 'num', '', G5],
   ['fogFar', '雾远端 (m)  Fog far distance (m)', 90, 'num', '', G5],
   ['fps', '目标帧率 (Hz)  Target frame rate (Hz)', 90, 'int', 'Quest 3: 72/90/120', G5],
+
+  ['czN', '点数  Number of dots', 80, 'int', '一半亮一半暗  Half light, half dark', G6],
+  ['czSize', '点大小 (°)  Dot size (°)', 0.15, 'num', '9 arcmin', G6],
+  ['czEccMin', '环形内径 (°)  Annulus inner eccentricity (°)', 2.5, 'num', '', G6],
+  ['czEccMax', '环形外径 (°)  Annulus outer eccentricity (°)', 8, 'num', '', G6],
+  ['czDisp', '视差范围 ± (arcmin)  Disparity range ± (arcmin)', 72, 'num', '', G6],
+  ['czSpeed', '单眼速度 (°/s)  Monocular speed (°/s)', 0.6, 'num', '两眼相反方向  Opposite in the two eyes', G6],
+  ['czPlane', '注视平面距离 (m)  Fixation plane distance (m)', 1.5, 'num', '±72 arcmin 需 ≤ 3 m  ±72 arcmin needs ≤ 3 m', G6],
+  ['czGray', '中灰背景  Mid-gray background', true, 'bool', '不勾选则黑色  Unchecked: black', G6],
+  ['czNoise', '1/f 噪声纹理  1/f noise texture', true, 'bool', '注视点周围和环外，零视差  Around fixation and outside the annulus, zero disparity', G6],
+  ['czCenter', '中央噪声半径 (°)  Central noise radius (°)', 0.75, 'num', '', G6],
+  ['czSurround', '外围噪声起点 (°)  Surround noise starts at (°)', 9.8, 'num', '', G6],
+  ['czBox', '注视方框边长 (°)  Fixation square size (°)', 0.5, 'num', '含 nonius 线  With nonius lines', G6],
+
+  ['mtBlock', '测试组  Block', 'baseline', ['baseline:无适应基线  Baseline (no adaptation)', 'Approaching:靠近适应  Toward adaptation', 'Receding:远离适应  Away adaptation'], '先做基线，再做适应组  Run the baseline first', G7],
+  ['mtInitAdapt', '初始适应 (s)  Initial adaptation (s)', 3, 'num', 'Czuba 用 100 s  Czuba used 100 s', G7],
+  ['mtTopUp', 'Top-up 适应 (s)  Top-up adaptation (s)', 3, 'num', 'Czuba 用 4 s  Czuba used 4 s', G7],
+  ['mtISI', '间隔 (s)  Interstimulus interval (s)', 1.25, 'num', '', G7],
+  ['mtTestDur', '测试刺激时长 (s)  Test duration (s)', 1, 'num', '', G7],
+  ['mtLife', '测试点寿命 (s)  Test dot lifetime (s)', 0.25, 'num', '', G7],
+  ['mtCoh', '一致性水平 (%)  Coherence levels (%)', '5,20,50,80,95', 'text', '靠近和远离各一组  Each used toward and away', G7],
+  ['mtReps', '每个水平重复次数  Repetitions per level', 8, 'int', 'Czuba 用 12–24  Czuba used 12–24', G7],
 ];
 const DEFAULTS = Object.fromEntries(SCHEMA.map(s => [s[0], s[2]]));
 const LS_KEY = 'preadapt_params_v3';  // 删除的参数在旧缓存里会被忽略
@@ -586,7 +610,7 @@ function download(name, text, type = 'text/csv') {
 }
 async function uploadAll() { // 若由 server.py 提供页面，自动保存到电脑的 data/ 目录
   log.meta.ssqPost = readSSQ('ssqPost');
-  const files = { 'ssq.csv': '\ufeff' + toCSV(ssqRows()), 'params.csv': '\ufeff' + toCSV(paramRows()), 'trials.csv': toCSV(log.trials), 'frames.csv': FRAME_HEADER + '\n' + log.frames.join('\n') + '\n', 'events.csv': toCSV(log.events), 'mae.csv': toCSV(log.mae), 'session.json': JSON.stringify(log.meta, null, 2) };
+  const files = { 'mae_test.csv': toCSV(log.maeTest || []), 'ssq.csv': '\ufeff' + toCSV(ssqRows()), 'params.csv': '\ufeff' + toCSV(paramRows()), 'trials.csv': toCSV(log.trials), 'frames.csv': FRAME_HEADER + '\n' + log.frames.join('\n') + '\n', 'events.csv': toCSV(log.events), 'mae.csv': toCSV(log.mae), 'session.json': JSON.stringify(log.meta, null, 2) };
   let ok = 0;
   for (const [suffix, text] of Object.entries(files)) {
     if (!text) continue;
@@ -608,6 +632,7 @@ renderer.setAnimationLoop((time) => {
   if (state.running && input.stopReq) { input.stopReq = false; requestAbort('participant_button'); }
   if (flight.active) updateFlight(dt);
   updateDots(dt, state.frame);
+  czUpdate(dt);
   if (state.desktop && !renderer.xr.isPresenting) {
     // 桌面模式：鼠标拖动转头
     camera.rotation.set(mouse.pitch, mouse.yaw, 0, 'YXZ');
@@ -627,10 +652,238 @@ window.addEventListener('pointermove', e => {
   mouse.x = e.clientX; mouse.y = e.clientY;
 });
 
+// ------------------------------------------------------------------ Czuba et al. (2011) 复刻刺激（双眼分视、头部锁定的立体镜）
+// 每个点在两眼中各画一次（three.js WebXR：layer 1 = 左眼，layer 2 = 右眼），
+// 只改变两眼图像的水平相对位置（视差），点的视角大小不变 —— 纯双眼 3D 运动线索（CD + IOVD），没有 looming。
+// 视差 δ > 0 = 非交叉（比注视平面远）。靠近 = δ 减小。单眼速度 v → dδ/dt = 2v。
+const CZ_LIGHT = 1.0, CZ_DARK = 0.55 / 124.25, CZ_GRAY = 61.40 / 124.25; // Czuba 的亮度比（线性）
+const cz = {
+  group: new THREE.Group(), L: null, R: null, noiseOuter: null, noiseInner: null, fix: null,
+  n: 0, x: null, y: null, d: null, age: null, life: null, sig: null,
+  mode: 'off', dir: 0, coh: 0, built: false,
+};
+camera.add(cz.group);
+cz.group.visible = false;
+const ARCMIN = Math.PI / (180 * 60);
+
+function czNoiseTexture(size, alphaFn, seed) {
+  const rnd = mulberry32(seed);
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'); const img = g.createImageData(size, size);
+  const acc = new Float32Array(size * size);
+  let amp = 1, total = 0;
+  for (let cells = 4; cells <= size; cells *= 2) { // 1/f：频率加倍，振幅减半
+    const grid = new Float32Array((cells + 1) * (cells + 1)).map(() => rnd() * 2 - 1);
+    const s = size / cells;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const gx = x / s, gy = y / s, x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0;
+      const i = y0 * (cells + 1) + x0;
+      const v = (grid[i] * (1 - fx) + grid[i + 1] * fx) * (1 - fy) + (grid[i + cells + 1] * (1 - fx) + grid[i + cells + 2] * fx) * fy;
+      acc[y * size + x] += v * amp;
+    }
+    total += amp; amp *= 0.62;
+  }
+  for (let i = 0; i < size * size; i++) {
+    const lin = Math.min(1, Math.max(0, CZ_GRAY * (1 + 0.9 * acc[i] / total * 1.6)));
+    const srgb = lin <= 0.0031308 ? 12.92 * lin : 1.055 * Math.pow(lin, 1 / 2.4) - 0.055;
+    const v = Math.round(srgb * 255);
+    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v;
+    img.data[i * 4 + 3] = alphaFn((i % size) / size - 0.5, Math.floor(i / size) / size - 0.5) ? 255 : 0;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter;
+  return t;
+}
+
+function czBuild() {
+  cz.group.clear();
+  const D = P.czPlane, tan = a => D * Math.tan(a * D2R);
+  // 1/f 噪声：外围（> czSurround°）和注视点周围（< czCenter°），零视差（就在注视平面上）
+  const W = 2 * D * Math.tan(65 * D2R);
+  const outerTex = czNoiseTexture(1024, (u, v) => Math.atan(Math.hypot(u, v) * W / D) / D2R >= P.czSurround, P.seed + 11);
+  cz.noiseOuter = new THREE.Mesh(new THREE.PlaneGeometry(W, W), new THREE.MeshBasicMaterial({ map: outerTex, alphaTest: 0.5, fog: false }));
+  cz.noiseOuter.position.z = -D;
+  const Wi = 2 * tan(P.czCenter);
+  const innerTex = czNoiseTexture(128, (u, v) => Math.hypot(u, v) <= 0.5, P.seed + 23);
+  cz.noiseInner = new THREE.Mesh(new THREE.PlaneGeometry(Wi, Wi), new THREE.MeshBasicMaterial({ map: innerTex, alphaTest: 0.5, fog: false }));
+  cz.noiseInner.position.z = -D + 0.0002;
+  cz.group.add(cz.noiseOuter, cz.noiseInner);
+  cz.noiseOuter.visible = cz.noiseInner.visible = !!P.czNoise;
+
+  // 注视：亮点 + 0.5° 方框 + nonius 线（水平黑线、竖直红线，两半分别只给一只眼看）
+  cz.fix = new THREE.Group(); cz.fix.position.z = -D + 0.0004;
+  const lineW = tan(4 / 60), half = tan(P.czBox / 2);
+  const mat = c => new THREE.MeshBasicMaterial({ color: c, fog: false });
+  const white = mat(0xffffff), black = mat(0x000000), red = mat(0xff2020);
+  const bar = (w, h, x, y, m, layer) => { const b = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); b.position.set(x, y, 0); if (layer) b.layers.set(layer); cz.fix.add(b); };
+  bar(2 * half + lineW, lineW, 0, half, white); bar(2 * half + lineW, lineW, 0, -half, white);
+  bar(lineW, 2 * half, half, 0, white); bar(lineW, 2 * half, -half, 0, white);
+  const nl = half * 0.75, gap = tan(0.08);
+  bar(nl - gap, lineW, -(gap + nl) / 2, 0, black, 1); bar(nl - gap, lineW, (gap + nl) / 2, 0, black, 2);   // 水平：左半给左眼，右半给右眼
+  bar(lineW, nl - gap, 0, (gap + nl) / 2, red, 1); bar(lineW, nl - gap, 0, -(gap + nl) / 2, red, 2);       // 竖直：上半给左眼，下半给右眼
+  const fd = new THREE.Mesh(new THREE.CircleGeometry(tan(P.czSize) / 2 * 1.2, 20), white); fd.position.z = 0.0001; cz.fix.add(fd);
+  cz.group.add(cz.fix);
+
+  // 点：每只眼一个 InstancedMesh
+  const n = Math.max(1, P.czN); cz.n = n;
+  const geo = new THREE.CircleGeometry(0.5, 16);
+  const mk = layer => { const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), n); m.layers.set(layer); m.frustumCulled = false; m.position.z = -D + 0.0003; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); return m; };
+  cz.L = mk(1); cz.R = mk(2);
+  const col = new THREE.Color();
+  for (let i = 0; i < n; i++) { const v = i % 2 ? CZ_DARK : CZ_LIGHT; col.setRGB(v, v, v); cz.L.setColorAt(i, col); cz.R.setColorAt(i, col); }
+  cz.group.add(cz.L, cz.R);
+  cz.x = new Float32Array(n); cz.y = new Float32Array(n); cz.d = new Float32Array(n);
+  cz.age = new Float32Array(n); cz.life = new Float32Array(n); cz.sig = new Int8Array(n);
+  cz.built = true;
+}
+function czPlace(i) { // 环形区域内面积均匀
+  const a = P.czEccMin, b = P.czEccMax;
+  const ecc = Math.sqrt(Math.random() * (b * b - a * a) + a * a) * D2R, ph = Math.random() * TAU;
+  const r = P.czPlane * Math.tan(ecc);
+  cz.x[i] = r * Math.cos(ph); cz.y[i] = r * Math.sin(ph);
+}
+function czRandomDisp() { return (Math.random() * 2 - 1) * P.czDisp * ARCMIN; }
+// mode: 'fix'（只有注视和噪声）、'adapt'（dir: +1 靠近, -1 远离, 0 静止）、'test'（coh: -1..1，正 = 靠近）
+function czStart(mode, opt = {}) {
+  if (!cz.built) czBuild();
+  cz.mode = mode; cz.dir = opt.dir ?? 0; cz.coh = opt.coh ?? 0;
+  const n = cz.n, nSig = Math.round(Math.abs(cz.coh) * n);
+  for (let i = 0; i < n; i++) {
+    czPlace(i); cz.d[i] = czRandomDisp();
+    cz.life[i] = mode === 'test' ? P.mtLife : Infinity;
+    cz.age[i] = mode === 'test' ? Math.random() * P.mtLife : 0;
+    cz.sig[i] = i < nSig ? 1 : 0;
+  }
+  cz.L.visible = cz.R.visible = mode !== 'fix';
+  scene.background = P.czGray ? new THREE.Color().setRGB(CZ_GRAY, CZ_GRAY, CZ_GRAY) : new THREE.Color(0x000000);
+  const deskS = state.desktop && !renderer.xr.isPresenting ? Math.max(1, P.deskDotScale / 3) : 1;
+  cz.fix.scale.set(deskS, deskS, 1); cz.noiseInner.scale.set(deskS, deskS, 1);
+  cz.group.visible = true;
+  czUpdate(0);
+}
+function czStop() { cz.mode = 'off'; cz.group.visible = false; scene.background = new THREE.Color(0x000000); }
+const _czm = new THREE.Matrix4(), _czp = new THREE.Vector3(), _czq = new THREE.Quaternion(), _czs = new THREE.Vector3();
+function czUpdate(dt) {
+  if (cz.mode === 'off' || cz.mode === 'fix') return;
+  const D = P.czPlane, dmax = P.czDisp * ARCMIN, step = 2 * P.czSpeed * D2R * dt; // 两眼相反运动 → 视差变化率 = 2 × 单眼速度
+  const desk = state.desktop && !renderer.xr.isPresenting;
+  const size = D * Math.tan(P.czSize * D2R) * (desk ? Math.max(1, P.deskDotScale / 3) : 1);
+  _czs.set(size, size, size);
+  for (let i = 0; i < cz.n; i++) {
+    let s = 0;
+    if (cz.mode === 'adapt') s = -cz.dir;                              // 靠近：视差减小
+    else s = cz.sig[i] ? -Math.sign(cz.coh) : (Math.random() < 0.5 ? -1 : 1); // 测试：信号点一致运动，噪声点随机游走
+    cz.d[i] += s * step;
+    if (cz.d[i] > dmax) { cz.d[i] -= 2 * dmax; czPlace(i); }            // 走出体积：绕到另一端并随机换位置
+    else if (cz.d[i] < -dmax) { cz.d[i] += 2 * dmax; czPlace(i); }
+    if (cz.mode === 'test') { cz.age[i] += dt; if (cz.age[i] >= cz.life[i]) { cz.age[i] -= cz.life[i]; czPlace(i); cz.d[i] = czRandomDisp(); } }
+    const h = cz.d[i] * D / 2; // 每只眼在注视平面上的水平偏移
+    _czm.compose(_czp.set(cz.x[i] - h, cz.y[i], 0), _czq, _czs); cz.L.setMatrixAt(i, _czm);
+    _czm.compose(_czp.set(cz.x[i] + h, cz.y[i], 0), _czq, _czs); cz.R.setMatrixAt(i, _czm);
+  }
+  cz.L.instanceMatrix.needsUpdate = cz.R.instanceMatrix.needsUpdate = true;
+}
+
+// ------------------------------------------------------------------ 后效测试（motion nulling；Blake & Hiris 1993；Czuba et al. 2011）
+function logisticFit(xs, ys) { // p = 1/(1+exp(-(a+bx)))，IRLS；返回 Czuba 式 shift α 和 slope β：p = 1/(1+exp(-2β(x+α)))
+  let a = 0, b = 1;
+  for (let it = 0; it < 50; it++) {
+    let g0 = 0, g1 = 0, h00 = 1e-6, h01 = 0, h11 = 1e-6;
+    for (let i = 0; i < xs.length; i++) {
+      const p = 1 / (1 + Math.exp(-(a + b * xs[i]))), w = p * (1 - p);
+      g0 += ys[i] - p; g1 += (ys[i] - p) * xs[i];
+      h00 += w; h01 += w * xs[i]; h11 += w * xs[i] * xs[i];
+    }
+    const det = h00 * h11 - h01 * h01; if (Math.abs(det) < 1e-12) break;
+    const da = (h11 * g0 - h01 * g1) / det, db = (h00 * g1 - h01 * g0) / det;
+    a += da; b += db; b = Math.max(-200, Math.min(200, b));
+    if (Math.abs(da) + Math.abs(db) < 1e-8) break;
+  }
+  const pse = b !== 0 ? -a / b : NaN;
+  return { a, b, alpha: -pse, beta: b / 2, pse };
+}
+const MT_KEY = 'preadapt_mae_results_v1';
+function mtLoad() { try { return JSON.parse(localStorage.getItem(MT_KEY) || '[]'); } catch { return []; } }
+function mtSave(list) { try { localStorage.setItem(MT_KEY, JSON.stringify(list)); } catch {} }
+const MT_BLOCK = { baseline: ['无适应基线', 'Baseline (no adaptation)'], Approaching: ['靠近适应', 'Toward adaptation'], Receding: ['远离适应', 'Away adaptation'] };
+
+async function askToward() { // 2AFC：左 = 靠近，右 = 远离
+  panel.place(); panel.choice('点在靠近还是远离？\nWere the dots moving toward or away?', ['← 靠近\nToward', '远离 →\nAway'], -1);
+  consumeConfirm(); consumeStep();
+  const t0 = state.now; let res = null;
+  await waitUntil(() => {
+    if (state.aborted) { res = { toward: '', rt: '' }; return true; }
+    const s = consumeStep();
+    if (s && state.now - t0 > 150) { res = { toward: s < 0 ? 1 : 0, rt: ((state.now - t0) / 1000).toFixed(3) }; return true; }
+    return false;
+  });
+  panel.hide(); return res;
+}
+
+async function runMaeTest() {
+  const block = P.mtBlock in MT_BLOCK ? P.mtBlock : 'baseline';
+  const dir = block === 'Approaching' ? 1 : block === 'Receding' ? -1 : 0;
+  const levels = String(P.mtCoh).split(/[,，\s]+/).map(Number).filter(v => isFinite(v) && v > 0).map(v => v / 100);
+  let list = [];
+  for (let r = 0; r < Math.max(1, P.mtReps); r++) for (const l of levels) list.push(l, -l);
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  Object.assign(log, { trials: [], frames: [], events: [], mae: [], maeTest: [] });
+  state.running = true; state.aborted = false; state.trial = 0;
+  log.meta = { version: VERSION, kind: 'mae_test', startUtc: new Date().toISOString(), condition: 'MAEtest-' + block, participant: P.pid, session: P.session,
+    block, params: { ...P }, userAgent: navigator.userAgent, xr: renderer.xr.isPresenting, frameRate: renderer.xr.getSession()?.frameRate ?? null };
+  placeRigAtSegment(0); showScene(false);
+  czStart('fix');
+  await waitConfirm(['后效测试：' + MT_BLOCK[block][0], 'MAE test: ' + MT_BLOCK[block][1],
+    '请始终盯住中央的注视点。每次会先看到运动的点，然后短暂出现一组测试点', 'Keep fixating the central dot. Moving dots are followed by brief test dots.',
+    '测试后：摇杆向左 = 靠近，向右 = 远离（扣扳机开始）', 'After each test: stick left = toward, right = away (trigger to start)']);
+  logEvent('mae_test_start', block);
+  if (dir !== 0 && P.mtInitAdapt > 0) { setPhase('mt_init_adapt'); czStart('adapt', { dir }); await waitSec(P.mtInitAdapt); }
+  for (let k = 0; k < list.length && !state.aborted; k++) {
+    state.trial = k + 1;
+    const rec = { participant: P.pid, session: P.session, block, trial: k + 1, coherence: list[k] };
+    setPhase('mt_topup'); rec.t_topup = nowS().toFixed(4);
+    if (dir !== 0) czStart('adapt', { dir }); else czStart('fix');
+    await waitSec(P.mtTopUp); if (state.aborted) break;
+    setPhase('mt_isi'); czStart('fix'); await waitSec(P.mtISI); if (state.aborted) break;
+    setPhase('mt_test'); rec.t_test = nowS().toFixed(4); czStart('test', { coh: list[k] }); await waitSec(P.mtTestDur); if (state.aborted) break;
+    setPhase('mt_response'); czStart('fix'); rec.t_response_on = nowS().toFixed(4);
+    const r = await askToward();
+    rec.response_toward = r.toward; rec.rt = r.rt;
+    log.maeTest.push(rec);
+  }
+  czStop();
+  const done = log.maeTest.filter(t => t.response_toward !== '');
+  const fit = done.length >= 4 ? logisticFit(done.map(t => t.coherence), done.map(t => t.response_toward)) : null;
+  log.meta.endUtc = new Date().toISOString(); log.meta.trialsCompleted = done.length; log.meta.aborted = state.aborted; log.meta.abortReason = state.abortReason;
+  log.meta.fit = fit ? { pse: fit.pse, alpha: fit.alpha, beta: fit.beta } : null;
+  if (fit) { const all = mtLoad(); all.push({ participant: P.pid, session: P.session, block, n: done.length, pse: +fit.pse.toFixed(4), beta: +fit.beta.toFixed(3), utc: log.meta.endUtc }); mtSave(all); }
+  logEvent('mae_test_end', state.aborted ? 'aborted' : 'completed');
+  state.aborted = false; setPhase('mt_end');
+  const pseTxt = fit ? `PSE = ${(fit.pse * 100).toFixed(1)}%` : 'PSE: –';
+  if (state.desktop || renderer.xr.isPresenting) await waitConfirm(['后效测试结束，谢谢！', 'MAE test finished, thank you!', pseTxt + '（正值 = 需要更多“靠近”一致性才能抵消）', pseTxt + ' (positive = more toward coherence needed to null)']);
+  finishMae();
+}
+
+function mtSummaryText() {
+  const rows = mtLoad().filter(r => r.participant === P.pid);
+  if (!rows.length) return '';
+  const last = {}; for (const r of rows) last[r.block] = r;
+  let s = '\n本被试已完成的后效测试（每种取最近一次） Completed MAE blocks for this participant (latest of each):';
+  for (const [b, r] of Object.entries(last)) s += `\n  ${MT_BLOCK[b][0]} ${MT_BLOCK[b][1]}: PSE = ${(r.pse * 100).toFixed(1)}%, slope β = ${r.beta}, n = ${r.n}`;
+  if (last.baseline) for (const b of ['Approaching', 'Receding']) if (last[b])
+    s += `\n  后效大小 MAE size（${MT_BLOCK[b][0]} − 基线 baseline）: ${((last[b].pse - last.baseline.pse) * 100).toFixed(1)}%`;
+  return s;
+}
+
 // ------------------------------------------------------------------ 实验流程
 function showScene(on) { world.visible = on; }
 
 async function runAdapter(cond) {
+  if (P.adapter === 'czuba') {
+    if (cond === 'NoAdapt') czStart('fix');
+    else czStart('adapt', { dir: cond === 'Approaching' ? 1 : cond === 'Receding' ? -1 : 0 });
+    await waitSec(P.adaptDur); czStop(); return;
+  }
   if (cond === 'NoAdapt') { showFixation(true); await waitSec(P.adaptDur); showFixation(false); return; }
   startDots(cond === 'Approaching' ? 'Approaching' : cond === 'Receding' ? 'Receding' : 'Static');
   if (P.fixAll) showFixation(true);
@@ -711,7 +964,7 @@ async function runSession() {
   Object.assign(log, { trials: [], frames: [], events: [], mae: [] });
   state.running = true; state.aborted = false; state.trial = 0;
   log.meta = {
-    version: VERSION, startUtc: new Date().toISOString(), condition: cond, participant: P.pid,     session: P.session, params: { ...P }, ssqPre: readSSQ('ssqPre'), userAgent: navigator.userAgent,
+    version: VERSION, startUtc: new Date().toISOString(), condition: cond, adapter: P.adapter, participant: P.pid,     session: P.session, params: { ...P }, ssqPre: readSSQ('ssqPre'), userAgent: navigator.userAgent,
     xr: renderer.xr.isPresenting, frameRate: renderer.xr.getSession()?.frameRate ?? null, segmentStarts_m: segStarts,
   };
   placeRigAtSegment(0);
@@ -723,7 +976,7 @@ async function runSession() {
   let lastFms = 0, stopped = false;
   for (let trial = 1; trial <= P.nTrials && !state.aborted; trial++) {
     state.trial = trial;
-    const rec = { participant: P.pid, session: P.session, condition: cond, trial, utc_start: new Date().toISOString() };
+    const rec = { participant: P.pid, session: P.session, condition: cond, adapter: P.adapter, trial, utc_start: new Date().toISOString() };
     setPhase('blank'); rec.t_blank = nowS().toFixed(4);
     showScene(false); await waitSec(P.preBlank); if (state.aborted) break;
 
@@ -770,9 +1023,25 @@ async function runSession() {
   finish(true);
 }
 
+async function finishMae() {
+  state.running = false; czStop(); panel.hide(); showScene(false);
+  const s = renderer.xr.getSession(); if (s) { try { await s.end(); } catch {} }
+  document.body.classList.remove('running');
+  const box = document.getElementById('resultBox'); box.style.display = 'block';
+  const f = log.meta.fit, b = log.meta.block;
+  document.getElementById('resultText').textContent =
+    `后效测试 MAE test：${MT_BLOCK[b][0]}  ${MT_BLOCK[b][1]}\n完成 trial  Trials completed：${log.meta.trialsCompleted}${log.meta.aborted ? '（中止 aborted：' + log.meta.abortReason + '）' : ''}` +
+    (f ? `\nPSE = ${(f.pse * 100).toFixed(1)}%  (shift α = ${(f.alpha * 100).toFixed(1)}%, slope β = ${f.beta.toFixed(3)})` : '\n数据不足，无法拟合 Not enough data to fit') +
+    (f && (Math.abs(f.pse) > 0.95 || f.beta < 0.5) ? '\n注意：拟合不可靠（PSE 超出测试范围或斜率过平），可能是作答随机或 trial 太少。 Warning: unreliable fit (PSE outside tested range or flat slope).' : '') +
+    mtSummaryText();
+  const n = await uploadAll();
+  document.getElementById('resultText').textContent += n ? `\n已自动保存 ${n} 个文件到电脑的 data/ 目录。 ${n} files saved automatically to data/ on the computer.` : '\n（未连接 server.py，请点下面按钮下载数据）(server.py not connected: use the buttons below to download the data)';
+  window.scrollTo(0, 0);
+}
+
 async function finish(hasData) {
   state.running = false; state.previewOnly = false;
-  flight.active = false; stopDots(); showFixation(false); panel.hide(); showScene(false);
+  flight.active = false; stopDots(); czStop(); showFixation(false); panel.hide(); showScene(false);
   const s = renderer.xr.getSession(); if (s) { try { await s.end(); } catch {} }
   document.body.classList.remove('running');
   if (!hasData) return;
@@ -791,6 +1060,8 @@ document.getElementById('dlTrials').onclick = () => download(fileBase() + '_tria
 document.getElementById('dlFrames').onclick = () => download(fileBase() + '_frames.csv', FRAME_HEADER + '\n' + log.frames.join('\n') + '\n');
 document.getElementById('dlEvents').onclick = () => download(fileBase() + '_events.csv', toCSV(log.events) + (log.mae.length ? '\n' + toCSV(log.mae) : ''));
 function stampBase() { return log.meta.startUtc ? fileBase() : `${P.pid}_S${P.session}_${P.cond}_${new Date().toISOString().replace(/[:.]/g, '-')}`; }
+document.getElementById('dlMaeTest').onclick = () => download(stampBase() + '_mae_test.csv', toCSV(log.maeTest || []));
+document.getElementById('dlMaeSummary').onclick = () => download(`${P.pid}_mae_summary.csv`, toCSV(mtLoad().filter(r => r.participant === P.pid)));
 document.getElementById('dlSSQ').onclick = () => download(stampBase() + '_ssq.csv', '\ufeff' + toCSV(ssqRows()));
 document.getElementById('dlParams').onclick = () => download(stampBase() + '_params.csv', '\ufeff' + toCSV(paramRows()));
 document.getElementById('dlParamsJson').onclick = () => download(stampBase() + '_params.json', JSON.stringify({ version: VERSION, savedUtc: new Date().toISOString(), params: P }, null, 2), 'application/json');
@@ -812,10 +1083,11 @@ function updateStatus() {
   const c = activeCondition();
   statusEl.textContent = (xrSupported ? '✓ 支持 WebXR，可以进入 VR。 WebXR supported: ready to enter VR.' :
       '✗ 当前浏览器不支持 immersive-vr（在 Quest 浏览器中通过 https 或 localhost 打开），可以先用桌面测试。\n✗ This browser does not support immersive-vr (open it in the Quest browser over https or localhost). Desktop test is available.') +
+    `\n适应刺激 Adapter：${P.adapter === 'czuba' ? 'Czuba 2011 复刻  Czuba 2011 replication' : '原论文 dots  Paper dots'}` +
     `\n本次 session 条件：${COND_SHORT[c][0]}（被试 ${P.pid}，第 ${P.session} 次）\nThis session: ${COND_SHORT[c][1]} (participant ${P.pid}, session ${P.session})` +
     (c === 'NoAdapt' ? '\n注意：这个条件没有 dots，适应阶段只显示注视十字。想看 dots 请用「预览 dots」。\nNote: this condition has no dots, only the fixation cross. Use "Preview dots" to see the dots.' : '');
 }
-async function prepare() { saveParams(); buildWorld(); buildDots(); }
+async function prepare() { saveParams(); buildWorld(); buildDots(); czBuild(); }
 
 async function enterVR(fn) {
   await prepare();
@@ -824,13 +1096,13 @@ async function enterVR(fn) {
   try { if (session.supportedFrameRates?.includes(P.fps)) await session.updateTargetFrameRate(P.fps); } catch {}
   session.addEventListener('end', () => { if (state.running) requestAbort('xr_session_ended'); });
   document.body.classList.add('running');
-  state.desktop = false; lastT = null;
+  state.desktop = false; lastT = null; camera.layers.disable(1);
   fn();
 }
 async function enterDesktop(fn) {
   await prepare();
   document.body.classList.add('running'); onResize();
-  state.desktop = true; mouse.yaw = 0; mouse.pitch = 0; camera.position.set(0, 0, 0); lastT = null;
+  state.desktop = true; mouse.yaw = 0; mouse.pitch = 0; camera.position.set(0, 0, 0); lastT = null; camera.layers.enable(1); // 桌面只显示左眼图像
   fn();
 }
 
@@ -838,6 +1110,7 @@ document.getElementById('btnVR').onclick = () => enterVR(runSession).catch(e => 
 document.getElementById('btnDesk').onclick = () => enterDesktop(runSession);
 document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(runPreview) : enterDesktop(runPreview)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
 document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
+document.getElementById('btnMae').onclick = () => (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
 document.getElementById('btnReset').onclick = () => { P = { ...DEFAULTS }; saveParams(); buildForm(); updateStatus(); };
 
 buildForm(); buildSSQ('ssqPre'); buildSSQ('ssqPost');
@@ -847,4 +1120,4 @@ document.getElementById('ver').textContent = '版本 Version v' + VERSION;
   document.getElementById('btnVR').disabled = !xrSupported;
   updateStatus();
 })();
-window.__preadapt = { P, log, state, flight, dots, input }; // 调试用
+window.__preadapt = { P, log, state, flight, dots, input, cz, logisticFit }; // 调试用

@@ -55,6 +55,7 @@ button small{font-weight:500;font-size:12px;opacity:.85}
     <button id="btnVR" disabled>进入 VR 开始实验<br><small>Enter VR and start</small></button>
     <button id="btnDesk" class="sec">桌面测试（不戴头显）<br><small>Desktop test (no headset)</small></button>
     <button id="btnDots" class="sec">预览 dots<br><small>Preview dots</small></button>
+    <button id="btnMae" class="sec">后效测试<br><small>MAE test</small></button>
     <button id="btnPreview" class="sec">只预览 5 s 飞行<br><small>Preview 5-s flight</small></button>
     <button id="btnReset" class="sec">恢复默认参数<br><small>Reset to defaults</small></button>
   </div>
@@ -65,6 +66,8 @@ button small{font-weight:500;font-size:12px;opacity:.85}
       <button id="dlTrials">下载 trials.csv<br><small>Download trials.csv</small></button>
       <button id="dlFrames" class="sec">下载 frames.csv<br><small>Download frames.csv</small></button>
       <button id="dlEvents" class="sec">下载 events.csv<br><small>Download events.csv</small></button>
+      <button id="dlMaeTest" class="sec">下载后效测试数据<br><small>Download MAE test data</small></button>
+      <button id="dlMaeSummary" class="sec">下载后效汇总<br><small>Download MAE summary</small></button>
       <button id="dlMeta" class="sec">下载 session.json<br><small>Download session.json</small></button>
     </div>
   </div>
@@ -93,6 +96,6 @@ button small{font-weight:500;font-size:12px;opacity:.85}
 <div id="hud"></div>
 
 <script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
-<script type="module" src="./app.js?v=1.6.0"></script>
+<script type="module" src="./app.js?v=2.0.0"></script>
 </body>
 </html>
