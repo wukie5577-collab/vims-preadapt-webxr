@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]
@@ -93,6 +93,11 @@ const SCHEMA = [
   ['mtLife', '测试点寿命 (s)  Test dot lifetime (s)', 0.25, 'num', '', G7],
   ['mtCoh', '一致性水平 (%)  Coherence levels (%)', '5,20,50,80,95', 'text', '靠近和远离各一组  Each used toward and away', G7],
   ['mtReps', '每个水平重复次数  Repetitions per level', 8, 'int', 'Czuba 用 12–24  Czuba used 12–24', G7],
+  ['mtUnsure', '允许“无法确定”  Allow "unsure"', true, 'bool', '拟合时记 0.5；不勾选 = Czuba 的二选一  Scored 0.5; unchecked = 2AFC', G7],
+  ['mtPractice', '练习 trial 数  Practice trials', 4, 'int', '95% 一致性、有反馈、不计入数据  95% coherence, feedback, not analysed', G7],
+  ['mtBreak', '每隔多少 trial 休息  Break every N trials', 20, 'int', '休息后重新做初始适应；0 = 不休息  Initial adaptation repeated after break', G7],
+  ['mtBeep', '测试开始提示音  Beep at test onset', true, 'bool', '', G7],
+  ['mtLabels', '显示阶段文字  Show phase labels', true, 'bool', '在点区域上方  Above the dot field', G7],
 ];
 const DEFAULTS = Object.fromEntries(SCHEMA.map(s => [s[0], s[2]]));
 const LS_KEY = 'preadapt_params_v4';  // 删除的参数在旧缓存里会被忽略
@@ -515,7 +520,7 @@ const panel = (() => {
       g.fillText('摇杆左右调整，扣扳机确认', 512, 445); g.fillText('Thumbstick left/right to adjust, trigger to confirm', 512, 478);
       tex.needsUpdate = true; mesh.visible = true;
     },
-    choice(q, opts, sel) {
+    choice(q, opts, sel, footer) {
       bg(); g.textAlign = 'center'; g.textBaseline = 'middle';
       const [qc, qe] = q.split('\n');
       g.fillStyle = '#e8eaee'; g.font = font(38, 700); g.fillText(qc, 512, 75);
@@ -528,7 +533,8 @@ const panel = (() => {
         if (oe) { g.font = font(26, 500); g.fillText(oe, x, 272); }
       });
       g.font = font(25); g.fillStyle = '#cfd3da';
-      g.fillText('摇杆左右选择，扣扳机确认', 512, 400); g.fillText('Thumbstick left/right to choose, trigger to confirm', 512, 435);
+      const [f1, f2] = footer || ['摇杆左右选择，扣扳机确认', 'Thumbstick left/right to choose, trigger to confirm'];
+      g.fillText(f1, 512, 400); g.fillText(f2, 512, 435);
       tex.needsUpdate = true; mesh.visible = true;
     },
     place,
@@ -544,16 +550,19 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Enter' || e.code === 'Space') input.confirm = true;
   if (e.code === 'Escape') requestAbort('experimenter_key');
   if (e.code === 'KeyB') input.stopReq = true;
+  if (e.code === 'ArrowDown') input.down = true;
   if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') input.stepDir += e.code === 'ArrowLeft' ? -1 : 1;
   e.preventDefault();
 });
 function pollXRInput(dt) {
   const session = renderer.xr.getSession();
-  let x = 0, trig = false, bBtn = false;
+  let x = 0, yv = 0, trig = false, bBtn = false;
   if (session) for (const src of session.inputSources) {
     const gp = src.gamepad; if (!gp) continue;
     const ax = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
+    const ay = gp.axes.length >= 4 ? gp.axes[3] : (gp.axes[1] || 0);
     if (Math.abs(ax) > Math.abs(x)) x = ax;
+    if (Math.abs(ay) > Math.abs(yv)) yv = ay;
     if (gp.buttons[0]?.pressed) trig = true;                      // 扳机
     if (gp.buttons[4]?.pressed) trig = true;                      // A / X 也可确认
     if (gp.buttons[5]?.pressed) bBtn = true;                      // B / Y = 被试要求停止
@@ -567,7 +576,11 @@ function pollXRInput(dt) {
     else { input.holdT += dt; if (input.holdT > 0.4) { input.stepDir = dir; input.holdT = 0.4 - 0.15; } }
   }
   input.lastDir = dir;
+  const down = yv > 0.6 && Math.abs(x) < 0.5;                     // 摇杆向下（xr-standard：+y = 下）
+  if (down && !input.prev.down) input.down = true;
+  input.prev.down = down;
 }
+function consumeDown() { const d = input.down; input.down = false; return d; }
 function consumeConfirm() { const c = input.confirm; input.confirm = false; return c; }
 function consumeStep() { const s = input.stepDir; input.stepDir = 0; return s; }
 
@@ -722,7 +735,15 @@ function czBuild() {
   const nl = half * 0.75, gap = tan(0.08);
   bar(nl - gap, lineW, -(gap + nl) / 2, 0, black, 1); bar(nl - gap, lineW, (gap + nl) / 2, 0, black, 2);   // 水平：左半给左眼，右半给右眼
   bar(lineW, nl - gap, 0, (gap + nl) / 2, red, 1); bar(lineW, nl - gap, 0, -(gap + nl) / 2, red, 2);       // 竖直：上半给左眼，下半给右眼
-  const fd = new THREE.Mesh(new THREE.CircleGeometry(tan(P.czSize) / 2 * 1.2, 20), white); fd.position.z = 0.0001; cz.fix.add(fd);
+  cz.fixMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+  const fd = new THREE.Mesh(new THREE.CircleGeometry(tan(P.czSize) / 2 * 1.4, 20), cz.fixMat); fd.position.z = 0.0001; cz.fix.add(fd);
+  // 阶段 / 进度文字（零视差，放在点区域上方）
+  const lc = document.createElement('canvas'); lc.width = 1024; lc.height = 160;
+  cz.labelCtx = lc.getContext('2d'); cz.labelTex = new THREE.CanvasTexture(lc); cz.labelTex.colorSpace = THREE.SRGBColorSpace;
+  const elev = Math.min(P.czSurround + 4, 40), lw = 2 * D * Math.tan(9 * D2R);
+  cz.label = new THREE.Mesh(new THREE.PlaneGeometry(lw, lw * 160 / 1024), new THREE.MeshBasicMaterial({ map: cz.labelTex, transparent: true, depthTest: false, fog: false }));
+  cz.label.position.set(0, D * Math.tan(elev * D2R), -D + 0.0006); cz.label.renderOrder = 998; cz.label.visible = false;
+  cz.group.add(cz.label);
   cz.group.add(cz.fix);
 
   // 点：每只眼一个 InstancedMesh
@@ -763,7 +784,29 @@ function czStart(mode, opt = {}) {
   cz.group.visible = true;
   czUpdate(0);
 }
-function czStop() { cz.mode = 'off'; cz.group.visible = false; scene.background = new THREE.Color(0x000000); }
+const FIX_COLORS = { adapt: 0xffffff, test: 0x30e060, respond: 0xffd23f, fix: 0xffffff };
+function czCue(kind, text) { // 注视点颜色 + 阶段文字
+  if (!cz.built) return;
+  cz.fixMat.color.setHex(FIX_COLORS[kind] ?? 0xffffff);
+  if (!text) { cz.label.visible = false; return; }
+  const g = cz.labelCtx; g.clearRect(0, 0, 1024, 160);
+  g.fillStyle = 'rgba(18,20,26,0.85)'; g.beginPath(); g.roundRect(8, 8, 1008, 144, 24); g.fill();
+  g.fillStyle = kind === 'test' ? '#30e060' : kind === 'respond' ? '#ffd23f' : '#e8eaee';
+  g.font = '700 64px system-ui, "Noto Sans CJK SC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 512, 82);
+  cz.labelTex.needsUpdate = true; cz.label.visible = true;
+}
+let audioCtx = null;
+function initAudio() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); } catch {} }
+function beep(freq = 880, dur = 0.08) {
+  if (!P.mtBeep || !audioCtx) return;
+  try {
+    const o = audioCtx.createOscillator(), gn = audioCtx.createGain(), t = audioCtx.currentTime;
+    o.frequency.value = freq; gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.25, t + 0.01); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(gn).connect(audioCtx.destination); o.start(t); o.stop(t + dur + 0.02);
+  } catch {}
+}
+function czStop() { cz.mode = 'off'; cz.group.visible = false; if (cz.label) cz.label.visible = false; scene.background = new THREE.Color(0x000000); }
 const _czm = new THREE.Matrix4(), _czp = new THREE.Vector3(), _czq = new THREE.Quaternion(), _czs = new THREE.Vector3();
 function czUpdate(dt) {
   if (cz.mode === 'off' || cz.mode === 'fix') return;
@@ -809,17 +852,50 @@ function mtLoad() { try { return JSON.parse(localStorage.getItem(MT_KEY) || '[]'
 function mtSave(list) { try { localStorage.setItem(MT_KEY, JSON.stringify(list)); } catch {} }
 const MT_BLOCK = { baseline: ['无适应基线', 'Baseline (no adaptation)'], Approaching: ['靠近适应', 'Toward adaptation'], Receding: ['远离适应', 'Away adaptation'] };
 
-async function askToward() { // 2AFC：左 = 靠近，右 = 远离
-  panel.place(); panel.choice('点在靠近还是远离？\nWere the dots moving toward or away?', ['← 靠近\nToward', '远离 →\nAway'], -1);
-  consumeConfirm(); consumeStep();
+async function askToward() { // 左 = 靠近，右 = 远离，下 / 扳机 = 无法确定（若允许）
+  const opts = P.mtUnsure ? ['← 靠近\nToward', '↓ 无法确定\nUnsure', '远离 →\nAway'] : ['← 靠近\nToward', '远离 →\nAway'];
+  panel.place(); panel.choice('点在靠近还是远离？\nWere the dots moving toward or away?', opts, -1,
+    P.mtUnsure ? ['摇杆向左 / 向右直接作答；向下或扣扳机 = 无法确定', 'Stick left / right answers directly; down or trigger = unsure']
+               : ['摇杆向左 / 向右直接作答', 'Stick left / right answers directly']);
+  consumeConfirm(); consumeStep(); consumeDown();
   const t0 = state.now; let res = null;
   await waitUntil(() => {
-    if (state.aborted) { res = { toward: '', rt: '' }; return true; }
-    const s = consumeStep();
-    if (s && state.now - t0 > 150) { res = { toward: s < 0 ? 1 : 0, rt: ((state.now - t0) / 1000).toFixed(3) }; return true; }
+    if (state.aborted) { res = { toward: '', label: '', rt: '' }; return true; }
+    const s = consumeStep(), d = consumeDown(), c = consumeConfirm();
+    if (state.now - t0 < 150) return false;
+    const rt = ((state.now - t0) / 1000).toFixed(3);
+    if (s < 0) { res = { toward: 1, label: 'toward', rt }; return true; }
+    if (s > 0) { res = { toward: 0, label: 'away', rt }; return true; }
+    if (P.mtUnsure && (d || c)) { res = { toward: 0.5, label: 'unsure', rt }; return true; }
     return false;
   });
   panel.hide(); return res;
+}
+
+async function mtTrial(dir, coh, idx, total, tag) { // 一个 trial：top-up → ISI → 测试 → 作答
+  const lab = t => P.mtLabels ? t : '';
+  const rec = { coherence: coh };
+  if (dir !== 0) { czStart('adapt', { dir }); czCue('adapt', lab(`适应 Adapt   ${tag}${idx}/${total}`)); }
+  else { czStart('fix'); czCue('fix', lab(`准备 Get ready   ${tag}${idx}/${total}`)); }
+  setPhase(tag ? 'mt_practice_topup' : 'mt_topup'); rec.t_topup = nowS().toFixed(4);
+  await waitSec(P.mtTopUp); if (state.aborted) return null;
+  czStart('fix'); czCue('fix', lab(`${tag}${idx}/${total}`)); setPhase(tag ? 'mt_practice_isi' : 'mt_isi');
+  await waitSec(P.mtISI); if (state.aborted) return null;
+  czStart('test', { coh }); czCue('test', lab('测试 Test')); beep(); setPhase(tag ? 'mt_practice_test' : 'mt_test'); rec.t_test = nowS().toFixed(4);
+  await waitSec(P.mtTestDur); if (state.aborted) return null;
+  czStart('fix'); czCue('respond', lab('请作答 Respond')); setPhase(tag ? 'mt_practice_response' : 'mt_response'); rec.t_response_on = nowS().toFixed(4);
+  const r = await askToward();
+  Object.assign(rec, { response_toward: r.toward, response: r.label, rt: r.rt });
+  return rec;
+}
+
+async function mtInitialAdapt(dir, again) {
+  if (dir === 0 || P.mtInitAdapt <= 0) return;
+  czStart('fix'); czCue('fix', '');
+  await waitConfirm([again ? '继续：先重新适应' : '开始：先适应', again ? 'Resume: adaptation first' : 'Start: adaptation first',
+    `接下来 ${P.mtInitAdapt} s 只有运动的点，请一直盯住中央注视点`, `For ${P.mtInitAdapt} s you will see moving dots. Keep fixating the centre.`, '扣扳机开始 / Trigger to start', '']);
+  setPhase('mt_init_adapt'); czStart('adapt', { dir }); czCue('adapt', P.mtLabels ? '适应 Adapt' : '');
+  await waitSec(P.mtInitAdapt);
 }
 
 async function runMaeTest() {
@@ -834,31 +910,59 @@ async function runMaeTest() {
   log.meta = { version: VERSION, kind: 'mae_test', startUtc: new Date().toISOString(), condition: 'MAEtest-' + block, participant: P.pid, session: P.session,
     block, params: { ...P }, userAgent: navigator.userAgent, xr: renderer.xr.isPresenting, frameRate: renderer.xr.getSession()?.frameRate ?? null };
   placeRigAtSegment(0); showScene(false);
-  czStart('fix');
+  czStart('fix'); czCue('fix', '');
+  const respLine = P.mtUnsure ? ['作答：摇杆左 = 靠近，右 = 远离，下（或扳机）= 无法确定', 'Respond: stick left = toward, right = away, down (or trigger) = unsure']
+                              : ['作答：摇杆左 = 靠近，右 = 远离（必须二选一）', 'Respond: stick left = toward, right = away (forced choice)'];
   await waitConfirm(['后效测试：' + MT_BLOCK[block][0], 'MAE test: ' + MT_BLOCK[block][1],
-    '请始终盯住中央的注视点。每次会先看到运动的点，然后短暂出现一组测试点', 'Keep fixating the central dot. Moving dots are followed by brief test dots.',
-    '测试后：摇杆向左 = 靠近，向右 = 远离（扣扳机开始）', 'After each test: stick left = toward, right = away (trigger to start)']);
+    '请全程盯住中央的注视点，不要看别处', 'Keep your eyes on the central fixation point throughout.', '扣扳机继续 / Trigger to continue', '']);
+  await waitConfirm(['每个 trial 的顺序  Each trial', '',
+    (dir !== 0 ? `① 适应 ${P.mtTopUp} s（注视点白色）` : `① 准备 ${P.mtTopUp} s（注视点白色）`) + ` → ② 空白 ${P.mtISI} s`,
+    (dir !== 0 ? `(1) Adapt ${P.mtTopUp} s (white dot)` : `(1) Get ready ${P.mtTopUp} s (white dot)`) + ` → (2) blank ${P.mtISI} s`,
+    `③ 测试 ${P.mtTestDur} s：注视点变绿${P.mtBeep ? '、“嘀”一声' : ''} → ④ 注视点变黄，作答`,
+    `(3) Test ${P.mtTestDur} s: dot turns green${P.mtBeep ? ' + beep' : ''} → (4) dot turns yellow: respond`]);
+  await waitConfirm(['只判断绿色测试阶段的点', 'Judge only the dots during the green test phase', respLine[0], respLine[1], '扣扳机继续 / Trigger to continue', '']);
   logEvent('mae_test_start', block);
-  if (dir !== 0 && P.mtInitAdapt > 0) { setPhase('mt_init_adapt'); czStart('adapt', { dir }); await waitSec(P.mtInitAdapt); }
+
+  // 练习（无适应、95% 一致性、有反馈、不计入数据）
+  if (P.mtPractice > 0) {
+    await waitConfirm(['先做 ' + P.mtPractice + ' 个练习', `First, ${P.mtPractice} practice trials`, '练习会告诉你对错，正式测试不会', 'Practice gives feedback; the real test does not', '扣扳机开始 / Trigger to start', '']);
+    for (let i = 0; i < P.mtPractice && !state.aborted; i++) {
+      const coh = (i % 2 ? -1 : 1) * 0.95;
+      const r = await mtTrial(0, coh, i + 1, P.mtPractice, '练习 Practice ');
+      if (!r) break;
+      log.events.push({ t: nowS().toFixed(4), utc: new Date().toISOString(), trial: -(i + 1), event: 'practice', info: `coh=${coh};resp=${r.response}` });
+      const ok = (coh > 0 && r.response === 'toward') || (coh < 0 && r.response === 'away');
+      czCue('fix', '');
+      await waitConfirm([ok ? '正确 ✓' : (r.response === 'unsure' ? '无法确定' : '错误 ✗'), ok ? 'Correct' : (r.response === 'unsure' ? 'Unsure' : 'Incorrect'),
+        `刚才的点在${coh > 0 ? '靠近' : '远离'}`, `The dots were moving ${coh > 0 ? 'toward you' : 'away'}`, '扣扳机继续 / Trigger to continue', '']);
+    }
+    if (!state.aborted) await waitConfirm(['练习结束，正式开始', 'Practice done. The test starts now.', '不再有对错反馈', 'No more feedback', '扣扳机继续 / Trigger to continue', '']);
+  }
+
+  await mtInitialAdapt(dir, false);
   for (let k = 0; k < list.length && !state.aborted; k++) {
+    if (P.mtBreak > 0 && k > 0 && k % P.mtBreak === 0) {
+      czStart('fix'); czCue('fix', ''); setPhase('mt_break');
+      await waitConfirm(['休息一下', 'Take a short break', `已完成 ${k} / ${list.length}`, `${k} of ${list.length} done`, '准备好后扣扳机继续', 'Trigger when ready']);
+      await mtInitialAdapt(dir, true);
+    }
     state.trial = k + 1;
-    const rec = { participant: P.pid, session: P.session, block, trial: k + 1, coherence: list[k] };
-    setPhase('mt_topup'); rec.t_topup = nowS().toFixed(4);
-    if (dir !== 0) czStart('adapt', { dir }); else czStart('fix');
-    await waitSec(P.mtTopUp); if (state.aborted) break;
-    setPhase('mt_isi'); czStart('fix'); await waitSec(P.mtISI); if (state.aborted) break;
-    setPhase('mt_test'); rec.t_test = nowS().toFixed(4); czStart('test', { coh: list[k] }); await waitSec(P.mtTestDur); if (state.aborted) break;
-    setPhase('mt_response'); czStart('fix'); rec.t_response_on = nowS().toFixed(4);
-    const r = await askToward();
-    rec.response_toward = r.toward; rec.rt = r.rt;
-    log.maeTest.push(rec);
+    const r = await mtTrial(dir, list[k], k + 1, list.length, '');
+    if (!r) break;
+    log.maeTest.push({ participant: P.pid, session: P.session, block, trial: k + 1, ...r });
   }
   czStop();
   const done = log.maeTest.filter(t => t.response_toward !== '');
-  const fit = done.length >= 4 ? logisticFit(done.map(t => t.coherence), done.map(t => t.response_toward)) : null;
+  const fit = done.length >= 4 ? logisticFit(done.map(t => t.coherence), done.map(t => t.response_toward)) : null; // “无法确定”记 0.5
+  const sure = done.filter(t => t.response !== 'unsure');
+  const fitEx = sure.length >= 4 ? logisticFit(sure.map(t => t.coherence), sure.map(t => t.response_toward)) : null; // 剔除“无法确定”
+  const nUnsure = done.length - sure.length;
   log.meta.endUtc = new Date().toISOString(); log.meta.trialsCompleted = done.length; log.meta.aborted = state.aborted; log.meta.abortReason = state.abortReason;
-  log.meta.fit = fit ? { pse: fit.pse, alpha: fit.alpha, beta: fit.beta } : null;
-  if (fit) { const all = mtLoad(); all.push({ participant: P.pid, session: P.session, block, n: done.length, pse: +fit.pse.toFixed(4), beta: +fit.beta.toFixed(3), utc: log.meta.endUtc }); mtSave(all); }
+  log.meta.fit = fit ? { pse: fit.pse, alpha: fit.alpha, beta: fit.beta, unsure_scored: 0.5 } : null;
+  log.meta.fitExcludingUnsure = fitEx ? { pse: fitEx.pse, alpha: fitEx.alpha, beta: fitEx.beta, n: sure.length } : null;
+  log.meta.nUnsure = nUnsure;
+  log.meta.unsureByCoherence = Object.fromEntries([...new Set(done.map(t => t.coherence))].sort((a, b) => a - b).map(c => [c, done.filter(t => t.coherence === c && t.response === 'unsure').length]));
+  if (fit) { const all = mtLoad(); all.push({ participant: P.pid, session: P.session, block, n: done.length, n_unsure: nUnsure, pse: +fit.pse.toFixed(4), beta: +fit.beta.toFixed(3), pse_excl_unsure: fitEx ? +fitEx.pse.toFixed(4) : '', utc: log.meta.endUtc }); mtSave(all); }
   logEvent('mae_test_end', state.aborted ? 'aborted' : 'completed');
   state.aborted = false; setPhase('mt_end');
   const pseTxt = fit ? `PSE = ${(fit.pse * 100).toFixed(1)}%` : 'PSE: –';
@@ -1033,7 +1137,8 @@ async function finishMae() {
   const f = log.meta.fit, b = log.meta.block;
   document.getElementById('resultText').textContent =
     `后效测试 MAE test：${MT_BLOCK[b][0]}  ${MT_BLOCK[b][1]}\n完成 trial  Trials completed：${log.meta.trialsCompleted}${log.meta.aborted ? '（中止 aborted：' + log.meta.abortReason + '）' : ''}` +
-    (f ? `\nPSE = ${(f.pse * 100).toFixed(1)}%  (shift α = ${(f.alpha * 100).toFixed(1)}%, slope β = ${f.beta.toFixed(3)})` : '\n数据不足，无法拟合 Not enough data to fit') +
+    (f ? `\nPSE = ${(f.pse * 100).toFixed(1)}%  (shift α = ${(f.alpha * 100).toFixed(1)}%, slope β = ${f.beta.toFixed(3)})；“无法确定”记 0.5  unsure scored 0.5` : '\n数据不足，无法拟合 Not enough data to fit') +
+    `\n无法确定 Unsure：${log.meta.nUnsure ?? 0} 次` + (log.meta.fitExcludingUnsure ? `；剔除后 excluding unsure：PSE = ${(log.meta.fitExcludingUnsure.pse * 100).toFixed(1)}%` : '') +
     (f && (Math.abs(f.pse) > 0.95 || f.beta < 0.5) ? '\n注意：拟合不可靠（PSE 超出测试范围或斜率过平），可能是作答随机或 trial 太少。 Warning: unreliable fit (PSE outside tested range or flat slope).' : '') +
     mtSummaryText();
   const n = await uploadAll();
@@ -1112,7 +1217,7 @@ document.getElementById('btnVR').onclick = () => enterVR(runSession).catch(e => 
 document.getElementById('btnDesk').onclick = () => enterDesktop(runSession);
 document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(runPreview) : enterDesktop(runPreview)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
 document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
-document.getElementById('btnMae').onclick = () => (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
+document.getElementById('btnMae').onclick = () => (initAudio(), 0) || (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
 document.getElementById('btnReset').onclick = () => { P = { ...DEFAULTS }; saveParams(); buildForm(); updateStatus(); };
 
 buildForm(); buildSSQ('ssqPre'); buildSSQ('ssqPost');
