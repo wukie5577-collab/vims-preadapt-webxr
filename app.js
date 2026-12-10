@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.2.0';
+const VERSION = '2.2.1';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]
@@ -784,10 +784,8 @@ function czStart(mode, opt = {}) {
   cz.group.visible = true;
   czUpdate(0);
 }
-const FIX_COLORS = { adapt: 0xffffff, test: 0x30e060, respond: 0xffd23f, fix: 0xffffff };
-function czCue(kind, text) { // 注视点颜色 + 阶段文字
+function czCue(kind, text) { // 阶段文字（注视点颜色保持不变）
   if (!cz.built) return;
-  cz.fixMat.color.setHex(FIX_COLORS[kind] ?? 0xffffff);
   if (!text) { cz.label.visible = false; return; }
   const g = cz.labelCtx; g.clearRect(0, 0, 1024, 160);
   g.fillStyle = 'rgba(18,20,26,0.85)'; g.beginPath(); g.roundRect(8, 8, 1008, 144, 24); g.fill();
@@ -916,11 +914,11 @@ async function runMaeTest() {
   await waitConfirm(['后效测试：' + MT_BLOCK[block][0], 'MAE test: ' + MT_BLOCK[block][1],
     '请全程盯住中央的注视点，不要看别处', 'Keep your eyes on the central fixation point throughout.', '扣扳机继续 / Trigger to continue', '']);
   await waitConfirm(['每个 trial 的顺序  Each trial', '',
-    (dir !== 0 ? `① 适应 ${P.mtTopUp} s（注视点白色）` : `① 准备 ${P.mtTopUp} s（注视点白色）`) + ` → ② 空白 ${P.mtISI} s`,
-    (dir !== 0 ? `(1) Adapt ${P.mtTopUp} s (white dot)` : `(1) Get ready ${P.mtTopUp} s (white dot)`) + ` → (2) blank ${P.mtISI} s`,
-    `③ 测试 ${P.mtTestDur} s：注视点变绿${P.mtBeep ? '、“嘀”一声' : ''} → ④ 注视点变黄，作答`,
-    `(3) Test ${P.mtTestDur} s: dot turns green${P.mtBeep ? ' + beep' : ''} → (4) dot turns yellow: respond`]);
-  await waitConfirm(['只判断绿色测试阶段的点', 'Judge only the dots during the green test phase', respLine[0], respLine[1], '扣扳机继续 / Trigger to continue', '']);
+    (dir !== 0 ? `① 适应 ${P.mtTopUp} s` : `① 准备 ${P.mtTopUp} s`) + ` → ② 空白 ${P.mtISI} s`,
+    (dir !== 0 ? `(1) Adapt ${P.mtTopUp} s` : `(1) Get ready ${P.mtTopUp} s`) + ` → (2) blank ${P.mtISI} s`,
+    `③ 测试 ${P.mtTestDur} s${P.mtBeep ? '（开始时“嘀”一声）' : ''} → ④ 作答`,
+    `(3) Test ${P.mtTestDur} s${P.mtBeep ? ' (beep at onset)' : ''} → (4) respond`]);
+  await waitConfirm(['只判断“测试”阶段的点', 'Judge only the dots during the test phase', respLine[0], respLine[1], '扣扳机继续 / Trigger to continue', '']);
   logEvent('mae_test_start', block);
 
   // 练习（无适应、95% 一致性、有反馈、不计入数据）
