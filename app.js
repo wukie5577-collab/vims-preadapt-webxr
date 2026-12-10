@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]
@@ -71,17 +71,18 @@ const SCHEMA = [
   ['fogFar', '雾远端 (m)  Fog far distance (m)', 90, 'num', '', G5],
   ['fps', '目标帧率 (Hz)  Target frame rate (Hz)', 90, 'int', 'Quest 3: 72/90/120', G5],
 
-  ['czN', '点数  Number of dots', 80, 'int', '一半亮一半暗  Half light, half dark', G6],
+  ['czN', '点数  Number of dots', 80, 'int', '仅在不保持密度时使用  Used only when density is not kept', G6],
+  ['czKeepDensity', '保持 Czuba 的点密度  Keep Czuba dot density', true, 'bool', '点数按环形面积自动计算（80 点 / 2.5–8°）  N scaled by annulus area', G6],
   ['czSize', '点大小 (°)  Dot size (°)', 0.15, 'num', '9 arcmin', G6],
   ['czEccMin', '环形内径 (°)  Annulus inner eccentricity (°)', 2.5, 'num', '', G6],
-  ['czEccMax', '环形外径 (°)  Annulus outer eccentricity (°)', 8, 'num', '', G6],
+  ['czEccMax', '环形外径 (°)  Annulus outer eccentricity (°)', 30, 'num', 'Czuba 原文 8°（显示器只有 22°）  Paper: 8° (22° display)', G6],
   ['czDisp', '视差范围 ± (arcmin)  Disparity range ± (arcmin)', 72, 'num', '', G6],
   ['czSpeed', '单眼速度 (°/s)  Monocular speed (°/s)', 0.6, 'num', '两眼相反方向  Opposite in the two eyes', G6],
   ['czPlane', '注视平面距离 (m)  Fixation plane distance (m)', 1.5, 'num', '±72 arcmin 需 ≤ 3 m  ±72 arcmin needs ≤ 3 m', G6],
   ['czGray', '中灰背景  Mid-gray background', true, 'bool', '不勾选则黑色  Unchecked: black', G6],
   ['czNoise', '1/f 噪声纹理  1/f noise texture', true, 'bool', '注视点周围和环外，零视差  Around fixation and outside the annulus, zero disparity', G6],
   ['czCenter', '中央噪声半径 (°)  Central noise radius (°)', 0.75, 'num', '', G6],
-  ['czSurround', '外围噪声起点 (°)  Surround noise starts at (°)', 9.8, 'num', '', G6],
+  ['czSurround', '外围噪声起点 (°)  Surround noise starts at (°)', 31.8, 'num', 'Czuba 原文 9.8°  Paper: 9.8°', G6],
   ['czBox', '注视方框边长 (°)  Fixation square size (°)', 0.5, 'num', '含 nonius 线  With nonius lines', G6],
 
   ['mtBlock', '测试组  Block', 'baseline', ['baseline:无适应基线  Baseline (no adaptation)', 'Approaching:靠近适应  Toward adaptation', 'Receding:远离适应  Away adaptation'], '先做基线，再做适应组  Run the baseline first', G7],
@@ -94,7 +95,7 @@ const SCHEMA = [
   ['mtReps', '每个水平重复次数  Repetitions per level', 8, 'int', 'Czuba 用 12–24  Czuba used 12–24', G7],
 ];
 const DEFAULTS = Object.fromEntries(SCHEMA.map(s => [s[0], s[2]]));
-const LS_KEY = 'preadapt_params_v3';  // 删除的参数在旧缓存里会被忽略
+const LS_KEY = 'preadapt_params_v4';  // 删除的参数在旧缓存里会被忽略
 let P = loadParams();
 
 function loadParams() {
@@ -725,7 +726,8 @@ function czBuild() {
   cz.group.add(cz.fix);
 
   // 点：每只眼一个 InstancedMesh
-  const n = Math.max(1, P.czN); cz.n = n;
+  const area = (a, b) => b * b - a * a;
+  const n = P.czKeepDensity ? Math.max(1, Math.round(80 * area(P.czEccMin, P.czEccMax) / area(2.5, 8))) : Math.max(1, P.czN); cz.n = n;
   const geo = new THREE.CircleGeometry(0.5, 16);
   const mk = layer => { const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), n); m.layers.set(layer); m.frustumCulled = false; m.position.z = -D + 0.0003; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); return m; };
   cz.L = mk(1); cz.R = mk(2);
