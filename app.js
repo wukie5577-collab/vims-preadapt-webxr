@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.2.1';
+const VERSION = '2.3.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]
@@ -1225,4 +1225,10 @@ document.getElementById('ver').textContent = '版本 Version v' + VERSION;
   document.getElementById('btnVR').disabled = !xrSupported;
   updateStatus();
 })();
+// 离线缓存：https 或 localhost 下注册 service worker，第一次联网打开后即可离线使用
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('./sw.js').then(() => {
+    const el = document.getElementById('ver'); if (el) el.textContent += ' · 已缓存，可离线 Offline ready';
+  }).catch(() => {});
+}
 window.__preadapt = { P, log, state, flight, dots, input, cz, logisticFit }; // 调试用

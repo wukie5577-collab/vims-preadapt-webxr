@@ -17,6 +17,9 @@ WebXR 只能在 https 或 localhost 下使用，所以用 adb 端口转发最简
 
 不想接线：把整个文件夹上传到任意 https 静态托管（GitHub Pages 公开仓库、Netlify Drop 等），在 Quest 浏览器打开网址即可。此时数据不会自动上传，结束后在页面上点「下载」按钮，文件保存在 Quest 的 Download 文件夹（可用 USB 拷出）。
 
+## 离线使用 Offline
+用 https（GitHub Pages）或 localhost 打开一次后，页面、程序和 three.js 都会缓存在 Quest 浏览器里（service worker），之后断网也能打开、刷新和进入 VR。标题旁显示“已缓存，可离线”即表示缓存完成。更新版本后需要联网刷新一次（可能要刷新两次）才会换成新版。离线时数据请用页面上的下载按钮保存。
+
 ## 一次 session 的流程
 1. 实验者在网页上填被试 ID、第几次 session，手动选择本次实验条件（顺序平衡请自行安排），被试填 SSQ 前测。
 2. 进入 VR → 被试扣扳机开始。
