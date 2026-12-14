@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]
@@ -151,44 +151,102 @@ const COND_SHORT = { NoAdapt: ['无适应', 'No adaptation'], StaticDots: ['静�
 function activeCondition() { return P.cond in COND_CN ? P.cond : 'NoAdapt'; }
 
 // ------------------------------------------------------------------ SSQ (Kennedy et al., 1993)
-// [中文, English, 归属分量]
+// 英文：Kennedy et al. (1993) 原版条目与原版问卷表格的等级和脚注。
+// 法文：UQO 网络心理学实验室加拿大法语版 « Questionnaire sur les cybermalaises »（Bouchard et al., 2007; 2009），逐字采用。
+// 中文：未找到经验证的中文版；按原版英文逐条直译，医学术语取常用译法。
 const SSQ_ITEMS = [
-  ['一般不适', 'General discomfort', 'NO'], ['疲劳', 'Fatigue', 'O'], ['头痛', 'Headache', 'O'],
-  ['眼疲劳', 'Eyestrain', 'O'], ['难以聚焦', 'Difficulty focusing', 'OD'], ['唾液增多', 'Increased salivation', 'N'],
-  ['出汗', 'Sweating', 'N'], ['恶心', 'Nausea', 'ND'], ['难以集中注意力', 'Difficulty concentrating', 'NO'],
-  ['头胀', 'Fullness of head', 'D'], ['视物模糊', 'Blurred vision', 'OD'], ['睁眼时头晕', 'Dizziness (eyes open)', 'D'],
-  ['闭眼时头晕', 'Dizziness (eyes closed)', 'D'], ['眩晕', 'Vertigo', 'D'], ['胃部不适感', 'Stomach awareness', 'N'],
-  ['打嗝', 'Burping', 'N'],
+  { en: 'General discomfort', zh: '全身不适', fr: 'Inconfort général', k: 'NO' },
+  { en: 'Fatigue', zh: '疲劳', fr: 'Fatigue', k: 'O' },
+  { en: 'Headache', zh: '头痛', fr: 'Mal de tête', k: 'O' },
+  { en: 'Eyestrain', zh: '眼睛疲劳', fr: 'Fatigue des yeux', k: 'O' },
+  { en: 'Difficulty focusing', zh: '眼睛难以对焦', fr: 'Difficulté à faire le focus', k: 'OD' },
+  { en: 'Increased salivation', zh: '唾液增多', fr: 'Augmentation de la salivation', k: 'N' },
+  { en: 'Sweating', zh: '出汗', fr: 'Transpiration', k: 'N' },
+  { en: 'Nausea', zh: '恶心', fr: 'Nausées', k: 'ND' },
+  { en: 'Difficulty concentrating', zh: '难以集中注意力', fr: 'Difficulté à se concentrer', k: 'NO' },
+  { en: 'Fullness of head', zh: '头部胀满感', fr: 'Impression de lourdeur dans la tête', k: 'D' },
+  { en: 'Blurred vision', zh: '视物模糊', fr: 'Vision embrouillée', k: 'OD' },
+  { en: 'Dizzy (eyes open)', zh: '头晕（睁眼时）', fr: 'Étourdissement les yeux ouverts', k: 'D' },
+  { en: 'Dizzy (eyes closed)', zh: '头晕（闭眼时）', fr: 'Étourdissement les yeux fermés', k: 'D' },
+  { en: 'Vertigo*', zh: '眩晕*', fr: '*Vertiges', k: 'D' },
+  { en: 'Stomach awareness**', zh: '胃部异样感**', fr: "**Conscience de l'estomac", k: 'N' },
+  { en: 'Burping', zh: '打嗝', fr: 'Rots', k: 'N' },
 ];
-const SSQ_LEVELS = [['无', 'None'], ['轻微', 'Slight'], ['中等', 'Moderate'], ['严重', 'Severe']];
+const SSQ_TEXT = {
+  en: { name: 'English', title: 'Simulator Sickness Questionnaire (SSQ)', symptom: 'Symptom',
+        levels: ['None', 'Slight', 'Moderate', 'Severe'],
+        instr: 'Indicate how much each symptom below is affecting you right now.',
+        notes: ['* Vertigo is experienced as loss of orientation with respect to vertical upright.',
+                '** Stomach awareness is usually used to indicate a feeling of discomfort which is just short of nausea.'],
+        source: 'Kennedy, R. S., Lane, N. E., Berbaum, K. S., & Lilienthal, M. G. (1993). International Journal of Aviation Psychology, 3(3), 203–220.',
+        pre: 'Pre-exposure (before VR)', post: 'Post-exposure (after the session)', clear: 'Clear', answered: 'Answered', incomplete: 'incomplete' },
+  zh: { name: '中文', title: '模拟器晕动症问卷（SSQ）', symptom: '症状',
+        levels: ['无', '轻微', '中等', '严重'],
+        instr: '请指出下列每种症状此刻对您的影响程度。',
+        notes: ['* 眩晕：感到相对于竖直方向失去方位感。', '** 胃部异样感：通常指一种尚未达到恶心程度的胃部不适感。'],
+        source: '译自 Kennedy et al. (1993) 英文原版。未找到经过验证的中文版，此为逐条直译。',
+        pre: '前测（进入 VR 前）', post: '后测（session 结束后）', clear: '清空', answered: '已答', incomplete: '未填完' },
+  fr: { name: 'Français', title: 'Questionnaire sur les cybermalaises (SSQ)', symptom: 'Symptôme',
+        levels: ['Pas du tout', 'Un peu', 'Modérément', 'Sévèrement'],
+        instr: 'Indiquez à quel point chaque symptôme ci-dessous vous affecte présentement.',
+        notes: ["* Les vertiges sont vécus comme une perte de l'orientation par rapport à la position verticale.",
+                "** L'expression « conscience de l'estomac » est habituellement utilisée pour désigner un sentiment d'inconfort sans nausée."],
+        source: "Version française : Laboratoire de Cyberpsychologie de l'UQO (Bouchard, Robillard & Renaud, 2007; Bouchard, St-Jacques, Renaud & Wiederhold, 2009), adaptée de Kennedy et al. (1993).",
+        pre: "Pré-exposition (avant la RV)", post: 'Post-exposition (après la session)', clear: 'Effacer', answered: 'Répondu', incomplete: 'incomplet' },
+};
+let ssqLang = (() => { try { return localStorage.getItem('preadapt_ssq_lang') || 'en'; } catch { return 'en'; } })();
+if (!SSQ_TEXT[ssqLang]) ssqLang = 'en';
 const ssqTime = {};
 function buildSSQ(id) {
   const box = document.getElementById(id);
+  box.innerHTML = '';
+  const h = document.createElement('h2'); h.className = 'ssqhead'; box.appendChild(h);
   const t = document.createElement('table'); t.className = 'ssq';
   const thead = document.createElement('tr');
-  ['#', '症状', 'Symptom', ...SSQ_LEVELS.map(([c, e], v) => `${v} ${c}\n${e}`)].forEach(h => {
-    const th = document.createElement('th'); th.textContent = h; thead.appendChild(th);
-  });
+  for (let c = 0; c < 6; c++) thead.appendChild(document.createElement('th'));
   t.appendChild(thead);
-  SSQ_ITEMS.forEach(([cn, en], i) => {
+  SSQ_ITEMS.forEach((_, i) => {
     const tr = document.createElement('tr');
-    for (const txt of [String(i + 1), cn, en]) { const td = document.createElement('td'); td.textContent = txt; tr.appendChild(td); }
-    SSQ_LEVELS.forEach(([c, e], v) => {
+    const tdN = document.createElement('td'); tdN.textContent = String(i + 1); tr.appendChild(tdN);
+    const tdS = document.createElement('td'); tdS.className = 'sym'; tr.appendChild(tdS);
+    for (let v = 0; v < 4; v++) {
       const td = document.createElement('td'); td.className = 'opt';
       const r = document.createElement('input'); r.type = 'radio'; r.name = id + '_' + i; r.value = v;
-      r.setAttribute('aria-label', `${cn} ${en}: ${v} ${c} ${e}`);
       td.appendChild(r); tr.appendChild(td);
-    });
+    }
     t.appendChild(tr);
   });
   const wrap = document.createElement('div'); wrap.className = 'scroll'; wrap.appendChild(t); box.appendChild(wrap);
+  const notes = document.createElement('div'); notes.className = 'ssqnotes'; box.appendChild(notes);
   const out = document.createElement('div'); out.className = 'ssqscore'; out.id = id + '_score';
   box.appendChild(out);
-  const clr = document.createElement('button'); clr.className = 'sec'; clr.textContent = '清空 Clear'; clr.type = 'button';
+  const clr = document.createElement('button'); clr.className = 'sec ssqclear'; clr.type = 'button';
   clr.onclick = () => { box.querySelectorAll('input[type=radio]').forEach(r => r.checked = false); delete ssqTime[id]; out.textContent = fmtSSQ(readSSQ(id)); };
   box.appendChild(clr);
   box.addEventListener('change', () => { ssqTime[id] = new Date().toISOString(); out.textContent = fmtSSQ(readSSQ(id)); });
-  out.textContent = fmtSSQ(readSSQ(id));
+  applySSQLang(id);
+}
+function applySSQLang(id) { // 只换文字，已选的答案保留
+  const L = SSQ_TEXT[ssqLang], box = document.getElementById(id);
+  box.querySelector('.ssqhead').textContent = id === 'ssqPre' ? L.pre : L.post;
+  const ths = box.querySelectorAll('th');
+  ['#', L.symptom, ...L.levels.map((l, v) => `${v}\n${l}`)].forEach((txt, c) => ths[c].textContent = txt);
+  box.querySelectorAll('td.sym').forEach((td, i) => td.textContent = SSQ_ITEMS[i][ssqLang]);
+  box.querySelectorAll('input[type=radio]').forEach(r => {
+    const i = +r.name.split('_').pop(); r.setAttribute('aria-label', `${SSQ_ITEMS[i][ssqLang]}: ${r.value} ${L.levels[r.value]}`);
+  });
+  box.querySelector('.ssqnotes').textContent = L.notes.join('\n');
+  box.querySelector('.ssqclear').textContent = L.clear;
+  box.querySelector('.ssqscore').textContent = fmtSSQ(readSSQ(id));
+}
+function setSSQLang(lang) {
+  ssqLang = lang; try { localStorage.setItem('preadapt_ssq_lang', lang); } catch {}
+  const L = SSQ_TEXT[lang];
+  document.getElementById('ssqTitle').textContent = L.title;
+  document.getElementById('ssqInstr').textContent = L.instr;
+  document.getElementById('ssqSource').textContent = L.source;
+  document.querySelectorAll('#ssqLang button').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang ? 'true' : 'false'));
+  ['ssqPre', 'ssqPost'].forEach(applySSQLang);
 }
 function readSSQ(id) {
   const items = SSQ_ITEMS.map((_, i) => {
@@ -197,20 +255,21 @@ function readSSQ(id) {
   });
   const answered = items.filter(v => v !== null).length;
   let n = 0, o = 0, d = 0;
-  items.forEach((v, i) => { const k = SSQ_ITEMS[i][2]; v = v || 0; if (k.includes('N')) n += v; if (k.includes('O')) o += v; if (k.includes('D')) d += v; });
-  return { items, answered, complete: answered === SSQ_ITEMS.length, filledUtc: ssqTime[id] || '',
+  items.forEach((v, i) => { const k = SSQ_ITEMS[i].k; v = v || 0; if (k.includes('N')) n += v; if (k.includes('O')) o += v; if (k.includes('D')) d += v; });
+  return { items, answered, complete: answered === SSQ_ITEMS.length, filledUtc: ssqTime[id] || '', language: ssqLang,
     N_raw: n, O_raw: o, D_raw: d, N: +(n * 9.54).toFixed(2), O: +(o * 7.58).toFixed(2), D: +(d * 13.92).toFixed(2), TS: +((n + o + d) * 3.74).toFixed(2) };
 }
 function fmtSSQ(s) {
-  return `已答 Answered ${s.answered}/16${s.complete ? '' : '（未填完 incomplete）'}\n` +
-    `恶心 Nausea N = ${s.N.toFixed(2)}　眼动 Oculomotor O = ${s.O.toFixed(2)}　定向障碍 Disorientation D = ${s.D.toFixed(2)}　总分 Total TS = ${s.TS.toFixed(2)}`;
+  const L = SSQ_TEXT[ssqLang], sub = { en: ['Nausea', 'Oculomotor', 'Disorientation', 'Total score'], zh: ['恶心', '眼动', '定向障碍', '总分'], fr: ['Nausée', 'Oculomoteur', 'Désorientation', 'Score total'] }[ssqLang];
+  return `${L.answered} ${s.answered}/16${s.complete ? '' : ` (${L.incomplete})`}\n` +
+    `${sub[0]} N = ${s.N.toFixed(2)}　${sub[1]} O = ${s.O.toFixed(2)}　${sub[2]} D = ${s.D.toFixed(2)}　${sub[3]} TS = ${s.TS.toFixed(2)}`;
 }
 function ssqRows() {
   const cond = log.meta.condition || P.cond;
   return [['pre', 'ssqPre'], ['post', 'ssqPost']].map(([tp, id]) => {
     const s = readSSQ(id);
-    const row = { participant: P.pid, session: P.session, condition: cond, timepoint: tp, filled_utc: s.filledUtc, answered: s.answered };
-    SSQ_ITEMS.forEach(([cn, en], i) => { row[`Q${i + 1}_${en.replace(/[^A-Za-z]+/g, '_').replace(/_+$/, '')}`] = s.items[i] ?? ''; });
+    const row = { participant: P.pid, session: P.session, condition: cond, timepoint: tp, ssq_language: ssqLang, filled_utc: s.filledUtc, answered: s.answered };
+    SSQ_ITEMS.forEach(({ en }, i) => { row[`Q${i + 1}_${en.replace(/\*/g, '').replace(/[^A-Za-z]+/g, '_').replace(/_+$/, '')}`] = s.items[i] ?? ''; });
     Object.assign(row, { N_raw: s.N_raw, O_raw: s.O_raw, D_raw: s.D_raw, N: s.N, O: s.O, D: s.D, TS: s.TS });
     return row;
   });
@@ -1218,7 +1277,8 @@ document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDot
 document.getElementById('btnMae').onclick = () => (initAudio(), 0) || (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
 document.getElementById('btnReset').onclick = () => { P = { ...DEFAULTS }; saveParams(); buildForm(); updateStatus(); };
 
-buildForm(); buildSSQ('ssqPre'); buildSSQ('ssqPost');
+buildForm(); buildSSQ('ssqPre'); buildSSQ('ssqPost'); setSSQLang(ssqLang);
+document.querySelectorAll('#ssqLang button').forEach(b => b.onclick = () => setSSQLang(b.dataset.lang));
 document.getElementById('ver').textContent = '版本 Version v' + VERSION;
 (async () => {
   try { xrSupported = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')); } catch { xrSupported = false; }

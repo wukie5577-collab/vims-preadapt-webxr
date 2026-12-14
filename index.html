@@ -42,6 +42,12 @@ body.running #c3d{display:block}
 body.running #hud{display:block}
 button small{font-weight:500;font-size:12px;opacity:.85}
 .en-title{margin:0 0 6px;color:var(--mute);font-size:16px}
+.ssqbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.ssqbar h2{margin:0}
+.langsw{display:flex;gap:6px}
+.langsw button{min-height:40px;padding:8px 14px}
+.langsw button[aria-pressed=true]{background:var(--acc);color:#04121c}
+.ssqnotes{white-space:pre-line;font-size:13px;color:var(--mute);margin-top:8px}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;background:#2a2f3a;color:var(--ink);font-size:13px}
 </style>
 </head>
@@ -73,12 +79,19 @@ button small{font-weight:500;font-size:12px;opacity:.85}
   </div>
   <div class="grid" id="paramGrid"></div>
   <div class="card" style="margin-top:14px">
-    <h2>模拟器晕动症问卷 Simulator Sickness Questionnaire (SSQ)</h2>
-    <p class="sub" style="margin:0 0 10px">请根据您<b>此刻</b>的感受，选择每个症状的程度。Please indicate how much each symptom affects you <b>right now</b>.<br>
-    计分 Scoring: Kennedy et al. (1993). N = 9.54 × ΣN, O = 7.58 × ΣO, D = 13.92 × ΣD, TS = 3.74 × (ΣN + ΣO + ΣD).</p>
+    <div class="ssqbar">
+      <h2 id="ssqTitle">Simulator Sickness Questionnaire (SSQ)</h2>
+      <div id="ssqLang" class="langsw" role="group" aria-label="Language / 语言 / Langue">
+        <button type="button" class="sec" data-lang="en">English</button>
+        <button type="button" class="sec" data-lang="zh">中文</button>
+        <button type="button" class="sec" data-lang="fr">Français</button>
+      </div>
+    </div>
+    <p class="sub" id="ssqInstr" style="margin:0 0 6px;font-size:16px;color:var(--ink)"></p>
+    <p class="sub" style="margin:0 0 10px;font-size:13px"><span id="ssqSource"></span><br>Scoring: Kennedy et al. (1993). N = 9.54 × ΣN, O = 7.58 × ΣO, D = 13.92 × ΣD, TS = 3.74 × (ΣN + ΣO + ΣD).</p>
     <div class="grid">
-      <div><h2>前测 Pre-exposure（进入 VR 前 before VR）</h2><div id="ssqPre"></div></div>
-      <div><h2>后测 Post-exposure（session 结束后 after session）</h2><div id="ssqPost"></div></div>
+      <div id="ssqPre"></div>
+      <div id="ssqPost"></div>
     </div>
   </div>
   <div class="card" style="margin-top:14px">
@@ -96,6 +109,6 @@ button small{font-weight:500;font-size:12px;opacity:.85}
 <div id="hud"></div>
 
 <script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
-<script type="module" src="./app.js?v=2.3.0"></script>
+<script type="module" src="./app.js?v=2.4.0"></script>
 </body>
 </html>

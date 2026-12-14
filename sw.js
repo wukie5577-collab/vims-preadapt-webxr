@@ -1,5 +1,5 @@
 // 离线缓存 Offline cache (service worker). 版本号变了就会换新缓存。
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const CACHE = 'preadapt-' + VERSION;
 const ASSETS = ['./', './index.html', './app.js', './lib/three.module.js', './README.md'];
 
