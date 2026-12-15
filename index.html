@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache">
-<title>短时 Pre-adaptation 晕动实验 Short pre-adaptation VIMS experiment</title>
+<title>Short pre-adaptation VIMS experiment</title>
 <link rel="icon" href="data:,">
 <style>
 :root{--bg:#0f1115;--card:#181b22;--ink:#e8eaee;--mute:#9aa1ad;--acc:#4fb3e8;--warn:#ff7a1a;--line:#2a2f3a}
@@ -48,60 +48,64 @@ button small{font-weight:500;font-size:12px;opacity:.85}
 .langsw button{min-height:40px;padding:8px 14px}
 .langsw button[aria-pressed=true]{background:var(--acc);color:#04121c}
 .ssqnotes{white-space:pre-line;font-size:13px;color:var(--mute);margin-top:8px}
+.topbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:4px}
+.topbar h1{margin:0}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;background:#2a2f3a;color:var(--ink);font-size:13px}
 </style>
 </head>
 <body>
 <div id="setup">
-  <h1>短时 Pre-adaptation 晕动实验 <span id="ver" class="pill">版本加载中… Loading…</span></h1>
-  <p class="en-title">Short pre-adaptation experiment for visually induced motion sickness</p>
-  <p class="sub">每个 trial：黑屏 → 3 s 适应刺激（dots / 注视点）→ 5 s 致晕飞行 → FMS 打分。一次 session 只跑一个条件。<br>Each trial: blank → 3-s adaptation (dots / fixation) → 5-s nauseogenic flight → FMS rating. One condition per session.</p>
-  <div id="status">正在检查 WebXR 支持… Checking WebXR support…</div>
+  <div class="topbar">
+    <h1><span data-i18n="h1">Short pre-adaptation experiment</span> <span id="ver" class="pill">…</span></h1>
+    <div id="langSwitch" class="langsw" role="group" aria-label="Language / 语言 / Langue">
+      <button type="button" class="sec" data-lang="en">English</button>
+      <button type="button" class="sec" data-lang="zh">中文</button>
+      <button type="button" class="sec" data-lang="fr">Français</button>
+    </div>
+  </div>
+  <p class="en-title" data-i18n="subtitle"></p>
+  <p class="sub" data-i18n="intro"></p>
+  <div id="status">…</div>
   <div class="btns">
-    <button id="btnVR" disabled>进入 VR 开始实验<br><small>Enter VR and start</small></button>
-    <button id="btnDesk" class="sec">桌面测试（不戴头显）<br><small>Desktop test (no headset)</small></button>
-    <button id="btnDots" class="sec">预览 dots<br><small>Preview dots</small></button>
-    <button id="btnMae" class="sec">后效测试<br><small>MAE test</small></button>
-    <button id="btnPreview" class="sec">只预览 5 s 飞行<br><small>Preview 5-s flight</small></button>
-    <button id="btnReset" class="sec">恢复默认参数<br><small>Reset to defaults</small></button>
+    <button id="btnVR" data-i18n="btnVR" disabled></button>
+    <button id="btnDesk" data-i18n="btnDesk" class="sec"></button>
+    <button id="btnDots" data-i18n="btnDots" class="sec"></button>
+    <button id="btnMae" data-i18n="btnMae" class="sec"></button>
+    <button id="btnPreview" data-i18n="btnPreview" class="sec"></button>
+    <button id="btnReset" data-i18n="btnReset" class="sec"></button>
   </div>
   <div id="resultBox" class="card" style="display:none;margin-bottom:14px">
-    <h2>本次结果 Session results</h2>
+    <h2 data-i18n="results"></h2>
     <div id="resultText"></div>
     <div class="btns">
-      <button id="dlTrials">下载 trials.csv<br><small>Download trials.csv</small></button>
-      <button id="dlFrames" class="sec">下载 frames.csv<br><small>Download frames.csv</small></button>
-      <button id="dlEvents" class="sec">下载 events.csv<br><small>Download events.csv</small></button>
-      <button id="dlMaeTest" class="sec">下载后效测试数据<br><small>Download MAE test data</small></button>
-      <button id="dlMaeSummary" class="sec">下载后效汇总<br><small>Download MAE summary</small></button>
-      <button id="dlMeta" class="sec">下载 session.json<br><small>Download session.json</small></button>
+      <button id="dlTrials" data-i18n="dlTrials"></button>
+      <button id="dlFrames" data-i18n="dlFrames" class="sec"></button>
+      <button id="dlEvents" data-i18n="dlEvents" class="sec"></button>
+      <button id="dlMaeTest" data-i18n="dlMaeTest" class="sec"></button>
+      <button id="dlMaeSummary" data-i18n="dlMaeSummary" class="sec"></button>
+      <button id="dlMeta" data-i18n="dlMeta" class="sec"></button>
     </div>
   </div>
   <div class="grid" id="paramGrid"></div>
   <div class="card" style="margin-top:14px">
     <div class="ssqbar">
       <h2 id="ssqTitle">Simulator Sickness Questionnaire (SSQ)</h2>
-      <div id="ssqLang" class="langsw" role="group" aria-label="Language / 语言 / Langue">
-        <button type="button" class="sec" data-lang="en">English</button>
-        <button type="button" class="sec" data-lang="zh">中文</button>
-        <button type="button" class="sec" data-lang="fr">Français</button>
-      </div>
     </div>
     <p class="sub" id="ssqInstr" style="margin:0 0 6px;font-size:16px;color:var(--ink)"></p>
-    <p class="sub" style="margin:0 0 10px;font-size:13px"><span id="ssqSource"></span><br>Scoring: Kennedy et al. (1993). N = 9.54 × ΣN, O = 7.58 × ΣO, D = 13.92 × ΣD, TS = 3.74 × (ΣN + ΣO + ΣD).</p>
+    <p class="sub" style="margin:0 0 10px;font-size:13px"><span id="ssqSource"></span><br><span data-i18n="ssqScoring"></span> N = 9.54 × ΣN, O = 7.58 × ΣO, D = 13.92 × ΣD, TS = 3.74 × (ΣN + ΣO + ΣD).</p>
     <div class="grid">
       <div id="ssqPre"></div>
       <div id="ssqPost"></div>
     </div>
   </div>
   <div class="card" style="margin-top:14px">
-    <h2>数据下载 Downloads</h2>
-    <p class="sub" style="margin:0 0 6px">随时可下载。SSQ 文件含前测、后测每题原始分和 N/O/D/TS 计分；参数文件含当前全部实验参数。<br>Available at any time. The SSQ file contains raw item scores and N/O/D/TS for pre and post; the parameter file contains all current settings.</p>
+    <h2 data-i18n="downloads"></h2>
+    <p class="sub" style="margin:0 0 6px" data-i18n="dlIntro"></p>
     <div class="btns" style="margin:8px 0 0">
-      <button id="dlSSQ">下载 SSQ 数据 (.csv)<br><small>Download SSQ data</small></button>
-      <button id="dlParams" class="sec">下载参数设置 (.csv)<br><small>Download parameters</small></button>
-      <button id="dlParamsJson" class="sec">下载参数设置 (.json)<br><small>Download parameters</small></button>
-      <button id="dlAll" class="sec">下载全部（SSQ + 参数 + 实验数据，.json）<br><small>Download everything (SSQ + parameters + data)</small></button>
+      <button id="dlSSQ" data-i18n="dlSSQ"></button>
+      <button id="dlParams" data-i18n="dlParams" class="sec"></button>
+      <button id="dlParamsJson" data-i18n="dlParamsJson" class="sec"></button>
+      <button id="dlAll" data-i18n="dlAll" class="sec"></button>
     </div>
   </div>
 </div>
@@ -109,6 +113,6 @@ button small{font-weight:500;font-size:12px;opacity:.85}
 <div id="hud"></div>
 
 <script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
-<script type="module" src="./app.js?v=2.4.0"></script>
+<script type="module" src="./app.js?v=2.5.0"></script>
 </body>
 </html>

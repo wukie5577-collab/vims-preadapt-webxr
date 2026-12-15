@@ -2,102 +2,119 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 
 // ------------------------------------------------------------------ 参数
-// [key, label, default, type, help, group]
-const G6 = 'Czuba 模式（Czuba et al., 2011）  Czuba mode', G7 = '后效测试（motion nulling）  MAE test (motion nulling)';
-const G1 = '被试 / Session  Participant / Session', G2 = '时间  Timing', G3 = 'Dots（论文参数）  Dots (paper parameters)', G4 = '致晕飞行  Nauseogenic flight', G5 = '场景  Scene';
+// [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
+const LANGS = ['zh', 'en', 'fr'];
+let lang = (() => { try { return localStorage.getItem('preadapt_lang') || localStorage.getItem('preadapt_ssq_lang') || 'en'; } catch { return 'en'; } })();
+if (!LANGS.includes(lang)) lang = 'en';
+const tr = x => Array.isArray(x) ? (x[LANGS.indexOf(lang)] ?? x[1]) : (x ?? '');
+const L3 = (zh, en, fr) => tr([zh, en, fr]);
+const G1 = ['被试 / Session', 'Participant / Session', 'Participant / Session'];
+const G2 = ['时间', 'Timing', 'Durées'];
+const G3 = ['Dots（论文参数）', 'Dots (paper parameters)', 'Points (paramètres de l’article)'];
+const G4 = ['致晕飞行', 'Nauseogenic flight', 'Vol nauséogène'];
+const G5 = ['场景', 'Scene', 'Scène'];
+const G6 = ['Czuba 模式（Czuba et al., 2011）', 'Czuba mode (Czuba et al., 2011)', 'Mode Czuba (Czuba et al., 2011)'];
+const G7 = ['后效测试（motion nulling）', 'MAE test (motion nulling)', 'Test de l’effet consécutif (annulation du mouvement)'];
 const SCHEMA = [
-  ['pid', '被试 ID  Participant ID', 'P01', 'text', '', G1],
-  ['session', '第几次 session  Session no.', 1, 'int', '从 1 开始  Starts at 1', G1],
-  ['cond', '实验条件  Condition', 'NoAdapt', ['NoAdapt:无适应（注视点） No adaptation (fixation)', 'StaticDots:静止 dots  Static dots', 'Approaching:靠近 dots  Approaching dots', 'Receding:远离 dots  Receding dots'], '每次 session 手动选择  Chosen manually for each session', G1],
-  ['adapter', '适应刺激类型  Adapter type', 'paper', ['paper:原论文 dots  Paper dots', 'czuba:Czuba 2011 复刻  Czuba 2011 replication'], 'Czuba：双眼分视立体镜，只有视差变化  Dichoptic stereogram, disparity only', G1],
-  ['nTrials', 'Trial 数  Number of trials', 12, 'int', '12 × 5 s = 60 s，与论文飞行时长一致  Matches the 60-s flight in the paper', G1],
-  ['stopFms', '停止阈值 FMS ≥  Stop threshold FMS ≥', 15, 'int', '达到即结束 session  Session ends when reached', G1],
-  ['maeProbes', 'MAE 检验 trial 数  MAE probe trials', 0, 'int', '主 trial 后；0 = 不做  After main trials; 0 = none', G1],
+  ['pid', ['被试 ID', 'Participant ID', 'ID du participant'], 'P01', 'text', '', G1],
+  ['session', ['第几次 session', 'Session no.', 'N° de session'], 1, 'int', ['从 1 开始', 'Starts at 1', 'Commence à 1'], G1],
+  ['cond', ['实验条件', 'Condition', 'Condition'], 'NoAdapt',
+    ['NoAdapt:无适应（注视点）|No adaptation (fixation)|Sans adaptation (point de fixation)', 'StaticDots:静止 dots|Static dots|Points statiques',
+     'Approaching:靠近 dots|Approaching dots|Points qui s’approchent', 'Receding:远离 dots|Receding dots|Points qui s’éloignent'],
+    ['每次 session 手动选择', 'Chosen manually for each session', 'Choisie manuellement à chaque session'], G1],
+  ['adapter', ['适应刺激类型', 'Adapter type', 'Type de stimulus d’adaptation'], 'paper',
+    ['paper:原论文 dots|Paper dots|Points de l’article', 'czuba:Czuba 2011 复刻|Czuba 2011 replication|Réplication de Czuba 2011'],
+    ['Czuba：双眼分视立体镜，只有视差变化', 'Czuba: dichoptic stereogram, disparity change only', 'Czuba : stéréogramme dichoptique, variation de disparité uniquement'], G1],
+  ['nTrials', ['Trial 数', 'Number of trials', 'Nombre d’essais'], 12, 'int', ['12 × 5 s = 60 s，与论文飞行时长一致', '12 × 5 s = 60 s, matches the 60-s flight in the paper', '12 × 5 s = 60 s, comme le vol de 60 s de l’article'], G1],
+  ['stopFms', ['停止阈值 FMS ≥', 'Stop threshold FMS ≥', 'Seuil d’arrêt FMS ≥'], 15, 'int', ['达到即结束 session', 'Session ends when reached', 'La session s’arrête une fois atteint'], G1],
+  ['maeProbes', ['MAE 检验 trial 数', 'MAE probe trials', 'Essais de sondage de l’effet consécutif'], 0, 'int', ['主 trial 后；0 = 不做', 'After the main trials; 0 = none', 'Après les essais principaux ; 0 = aucun'], G1],
 
-  ['preBlank', '适应前黑屏 (s)  Blank before adaptation (s)', 0.5, 'num', '', G2],
-  ['adaptDur', '适应刺激时长 (s)  Adaptation duration (s)', 3, 'num', '', G2],
-  ['flightDur', '飞行时长 (s)  Flight duration (s)', 5, 'num', '', G2],
-  ['postBlank', '飞行后黑屏 (s)  Blank after flight (s)', 0.2, 'num', '', G2],
-  ['iti', 'ITI (s)  Inter-trial interval (s)', 1.0, 'num', '', G2],
-  ['ratingTimeout', '打分超时 (s)  Rating timeout (s)', 15, 'num', '0 = 不超时  0 = no timeout', G2],
-  ['fmsStartPrev', 'FMS 起始值 = 上次评分  FMS starts at previous rating', true, 'bool', '不勾选则每次从 0  Unchecked: starts at 0', G2],
-  ['maeTestDur', 'MAE 检验静止点时长 (s)  MAE test duration (s)', 1, 'num', '', G2],
+  ['preBlank', ['适应前黑屏 (s)', 'Blank before adaptation (s)', 'Écran noir avant l’adaptation (s)'], 0.5, 'num', '', G2],
+  ['adaptDur', ['适应刺激时长 (s)', 'Adaptation duration (s)', 'Durée de l’adaptation (s)'], 3, 'num', '', G2],
+  ['flightDur', ['飞行时长 (s)', 'Flight duration (s)', 'Durée du vol (s)'], 5, 'num', '', G2],
+  ['postBlank', ['飞行后黑屏 (s)', 'Blank after flight (s)', 'Écran noir après le vol (s)'], 0.2, 'num', '', G2],
+  ['iti', ['ITI (s)', 'Inter-trial interval (s)', 'Intervalle entre essais (s)'], 1.0, 'num', '', G2],
+  ['ratingTimeout', ['打分超时 (s)', 'Rating timeout (s)', 'Délai de réponse (s)'], 15, 'num', ['0 = 不超时', '0 = no timeout', '0 = pas de délai'], G2],
+  ['fmsStartPrev', ['FMS 起始值 = 上次评分', 'FMS starts at previous rating', 'L’échelle FMS part de la note précédente'], true, 'bool', ['不勾选则每次从 0', 'Unchecked: starts at 0', 'Décoché : part de 0'], G2],
+  ['maeTestDur', ['MAE 检验静止点时长 (s)', 'MAE probe: static dots duration (s)', 'Sondage : durée des points statiques (s)'], 1, 'num', '', G2],
 
-  ['nDots', '点数  Number of dots', 100, 'int', '', G3],
-  ['rMin', '最近距离 rMin (m)  Nearest distance rMin (m)', 3, 'num', '', G3],
-  ['rMax', '最远距离 rMax (m)  Farthest distance rMax (m)', 8, 'num', '', G3],
-  ['cone', '圆锥半角 (°)  Cone half-angle (°)', 40, 'num', '', G3],
-  ['exclusion', '中央排除半角 (°)  Central exclusion half-angle (°)', 0, 'num', '0 = full；>0 = peripheral', G3],
-  ['sizeMin', '最小视角 (°)  Min. angular size (°)', 0.10, 'num', '生成时  At generation', G3],
-  ['sizeMax', '最大视角 (°)  Max. angular size (°)', 0.20, 'num', '生成时  At generation', G3],
-  ['sizeJit', '大小随机 ±  Size jitter ±', 0.20, 'num', '0.2 = ±20%', G3],
-  ['dotSpeed', '点径向速度 (m/s)  Radial dot speed (m/s)', 6, 'num', '论文中 = V0  = V0 in the paper', G3],
-  ['envT', '透明度包络周期 T (s)  Opacity envelope period T (s)', 3, 'num', 'sin² 包络  sin² envelope', G3],
-  ['gateN', '每 N 帧显示 1 帧  Show 1 of every N frames', 3, 'int', '论文 = 3；1 = 连续  Paper = 3; 1 = continuous', G3],
-  ['deskDotScale', '桌面模式点放大倍数  Desktop dot scale', 15, 'num', '仅桌面测试；VR 中始终用论文大小  Desktop only; VR always uses paper size', G3],
-  ['fixSize', '注视十字大小 (°)  Fixation cross size (°)', 3, 'num', '视角，不随距离变  Visual angle, independent of distance', G3],
-  ['fixDist', '注视十字距离 (m)  Fixation cross distance (m)', 5.5, 'num', '默认 = (rMin + rMax) / 2  Default = (rMin + rMax) / 2', G3],
-  ['fixAll', 'dots 条件也显示注视十字  Show fixation in dot conditions', true, 'bool', '不勾选则只有无适应条件显示十字  Unchecked: only in No adaptation', G3],
+  ['nDots', ['点数', 'Number of dots', 'Nombre de points'], 100, 'int', '', G3],
+  ['rMin', ['最近距离 rMin (m)', 'Nearest distance rMin (m)', 'Distance minimale rMin (m)'], 3, 'num', '', G3],
+  ['rMax', ['最远距离 rMax (m)', 'Farthest distance rMax (m)', 'Distance maximale rMax (m)'], 8, 'num', '', G3],
+  ['cone', ['圆锥半角 (°)', 'Cone half-angle (°)', 'Demi-angle du cône (°)'], 40, 'num', '', G3],
+  ['exclusion', ['中央排除半角 (°)', 'Central exclusion half-angle (°)', 'Demi-angle d’exclusion centrale (°)'], 0, 'num', ['0 = 全视野；>0 = 外周', '0 = full field; >0 = peripheral', '0 = champ complet ; >0 = périphérique'], G3],
+  ['sizeMin', ['最小视角 (°)', 'Min. angular size (°)', 'Taille angulaire min. (°)'], 0.10, 'num', ['生成时', 'At generation', 'À l’apparition'], G3],
+  ['sizeMax', ['最大视角 (°)', 'Max. angular size (°)', 'Taille angulaire max. (°)'], 0.20, 'num', ['生成时', 'At generation', 'À l’apparition'], G3],
+  ['sizeJit', ['大小随机 ±', 'Size jitter ±', 'Variation de taille ±'], 0.20, 'num', ['0.2 = ±20%', '0.2 = ±20%', '0,2 = ±20 %'], G3],
+  ['dotSpeed', ['点径向速度 (m/s)', 'Radial dot speed (m/s)', 'Vitesse radiale des points (m/s)'], 6, 'num', ['论文中 = V0', '= V0 in the paper', '= V0 dans l’article'], G3],
+  ['envT', ['透明度包络周期 T (s)', 'Opacity envelope period T (s)', 'Période de l’enveloppe d’opacité T (s)'], 3, 'num', ['sin² 包络', 'sin² envelope', 'Enveloppe en sin²'], G3],
+  ['gateN', ['每 N 帧显示 1 帧', 'Show 1 of every N frames', 'Afficher 1 image sur N'], 3, 'int', ['论文 = 3；1 = 连续', 'Paper = 3; 1 = continuous', 'Article = 3 ; 1 = continu'], G3],
+  ['deskDotScale', ['桌面模式点放大倍数', 'Desktop dot scale', 'Agrandissement des points (bureau)'], 15, 'num', ['仅桌面测试；VR 中始终用论文大小', 'Desktop only; VR always uses the paper size', 'Bureau uniquement ; en RV, toujours la taille de l’article'], G3],
+  ['fixSize', ['注视十字大小 (°)', 'Fixation cross size (°)', 'Taille de la croix de fixation (°)'], 3, 'num', ['视角，不随距离变', 'Visual angle, independent of distance', 'Angle visuel, indépendant de la distance'], G3],
+  ['fixDist', ['注视十字距离 (m)', 'Fixation cross distance (m)', 'Distance de la croix de fixation (m)'], 5.5, 'num', ['默认 = (rMin + rMax) / 2', 'Default = (rMin + rMax) / 2', 'Par défaut = (rMin + rMax) / 2'], G3],
+  ['fixAll', ['dots 条件也显示注视十字', 'Show fixation in dot conditions', 'Croix de fixation aussi avec les points'], true, 'bool', ['不勾选则只有无适应条件显示十字', 'Unchecked: only in No adaptation', 'Décoché : seulement sans adaptation'], G3],
 
-  ['speed', '基础前进速度 (m/s)  Base forward speed (m/s)', 12, 'num', '越快光流越强  Faster = stronger optic flow', G4],
-  ['speedOscA', '速度波动幅度（比例）  Speed oscillation (fraction)', 0.35, 'num', '0.35 = ±35%', G4],
-  ['speedOscF', '速度波动频率 (Hz)  Speed oscillation freq. (Hz)', 0.5, 'num', '', G4],
-  ['pulseDv', '加速脉冲 Δv (m/s)  Acceleration pulse Δv (m/s)', 8, 'num', '0 = 无  0 = none', G4],
-  ['pulseTimes', '脉冲时刻 (s)  Pulse times (s)', '1.5,3.5', 'text', '逗号分隔  Comma-separated', G4],
-  ['pulseW', '脉冲宽度 (s)  Pulse width (s)', 0.35, 'num', '', G4],
-  ['rollA', 'Roll 幅度 (°)  Roll amplitude (°)', 15, 'num', '', G4],
-  ['rollF', 'Roll 频率 (Hz)  Roll frequency (Hz)', 0.2, 'num', '0.1–0.3 Hz 最致晕  Most nauseogenic', G4],
-  ['yawA', 'Yaw 幅度 (°)  Yaw amplitude (°)', 10, 'num', '', G4],
-  ['yawF', 'Yaw 频率 (Hz)  Yaw frequency (Hz)', 0.2, 'num', '', G4],
-  ['pitchA', 'Pitch 幅度 (°)  Pitch amplitude (°)', 5, 'num', '', G4],
-  ['pitchF', 'Pitch 频率 (Hz)  Pitch frequency (Hz)', 0.25, 'num', '', G4],
-  ['bobA', '上下颠簸 (m)  Vertical bob (m)', 0.06, 'num', '', G4],
-  ['bobF', '颠簸频率 (Hz)  Bob frequency (Hz)', 1.6, 'num', '1–2 Hz', G4],
-  ['swayA', '左右摆动 (m)  Lateral sway (m)', 0.25, 'num', '', G4],
-  ['swayF', '摆动频率 (Hz)  Sway frequency (Hz)', 0.3, 'num', '', G4],
-  ['jitPos', '镜头抖动位置 (m)  Camera jitter, position (m)', 0.02, 'num', '', G4],
-  ['jitRot', '镜头抖动角度 (°)  Camera jitter, rotation (°)', 0.8, 'num', '', G4],
-  ['jitF', '抖动基频 (Hz)  Jitter base frequency (Hz)', 6, 'num', '', G4],
-  ['rampIn', '振荡淡入 (s)  Oscillation ramp-in (s)', 0.2, 'num', '0 = 突然开始  0 = abrupt onset', G4],
+  ['speed', ['基础前进速度 (m/s)', 'Base forward speed (m/s)', 'Vitesse d’avance de base (m/s)'], 12, 'num', ['越快光流越强', 'Faster = stronger optic flow', 'Plus rapide = flux optique plus fort'], G4],
+  ['speedOscA', ['速度波动幅度（比例）', 'Speed oscillation (fraction)', 'Oscillation de vitesse (fraction)'], 0.35, 'num', ['0.35 = ±35%', '0.35 = ±35%', '0,35 = ±35 %'], G4],
+  ['speedOscF', ['速度波动频率 (Hz)', 'Speed oscillation frequency (Hz)', 'Fréquence d’oscillation de vitesse (Hz)'], 0.5, 'num', '', G4],
+  ['pulseDv', ['加速脉冲 Δv (m/s)', 'Acceleration pulse Δv (m/s)', 'Impulsion d’accélération Δv (m/s)'], 8, 'num', ['0 = 无', '0 = none', '0 = aucune'], G4],
+  ['pulseTimes', ['脉冲时刻 (s)', 'Pulse times (s)', 'Instants des impulsions (s)'], '1.5,3.5', 'text', ['逗号分隔', 'Comma-separated', 'Séparés par des virgules'], G4],
+  ['pulseW', ['脉冲宽度 (s)', 'Pulse width (s)', 'Durée d’une impulsion (s)'], 0.35, 'num', '', G4],
+  ['rollA', ['Roll 幅度 (°)', 'Roll amplitude (°)', 'Amplitude du roulis (°)'], 15, 'num', '', G4],
+  ['rollF', ['Roll 频率 (Hz)', 'Roll frequency (Hz)', 'Fréquence du roulis (Hz)'], 0.2, 'num', ['0.1–0.3 Hz 最致晕', '0.1–0.3 Hz is most nauseogenic', '0,1–0,3 Hz : le plus nauséogène'], G4],
+  ['yawA', ['Yaw 幅度 (°)', 'Yaw amplitude (°)', 'Amplitude du lacet (°)'], 10, 'num', '', G4],
+  ['yawF', ['Yaw 频率 (Hz)', 'Yaw frequency (Hz)', 'Fréquence du lacet (Hz)'], 0.2, 'num', '', G4],
+  ['pitchA', ['Pitch 幅度 (°)', 'Pitch amplitude (°)', 'Amplitude du tangage (°)'], 5, 'num', '', G4],
+  ['pitchF', ['Pitch 频率 (Hz)', 'Pitch frequency (Hz)', 'Fréquence du tangage (Hz)'], 0.25, 'num', '', G4],
+  ['bobA', ['上下颠簸 (m)', 'Vertical bob (m)', 'Balancement vertical (m)'], 0.06, 'num', '', G4],
+  ['bobF', ['颠簸频率 (Hz)', 'Bob frequency (Hz)', 'Fréquence du balancement vertical (Hz)'], 1.6, 'num', ['1–2 Hz', '1–2 Hz', '1–2 Hz'], G4],
+  ['swayA', ['左右摆动 (m)', 'Lateral sway (m)', 'Balancement latéral (m)'], 0.25, 'num', '', G4],
+  ['swayF', ['摆动频率 (Hz)', 'Sway frequency (Hz)', 'Fréquence du balancement latéral (Hz)'], 0.3, 'num', '', G4],
+  ['jitPos', ['镜头抖动位置 (m)', 'Camera jitter, position (m)', 'Tremblement de caméra, position (m)'], 0.02, 'num', '', G4],
+  ['jitRot', ['镜头抖动角度 (°)', 'Camera jitter, rotation (°)', 'Tremblement de caméra, rotation (°)'], 0.8, 'num', '', G4],
+  ['jitF', ['抖动基频 (Hz)', 'Jitter base frequency (Hz)', 'Fréquence de base du tremblement (Hz)'], 6, 'num', '', G4],
+  ['rampIn', ['振荡淡入 (s)', 'Oscillation ramp-in (s)', 'Montée progressive des oscillations (s)'], 0.2, 'num', ['0 = 突然开始', '0 = abrupt onset', '0 = début brusque'], G4],
 
-  ['tunnelR', '隧道半径 (m)  Tunnel radius (m)', 3, 'num', '越窄光流越强  Narrower = stronger optic flow', G5],
-  ['bend', '路径弯曲 (m / 20 m)  Path curvature (m per 20 m)', 6, 'num', '0 = 直线  0 = straight', G5],
-  ['nSegments', '不同路段数  Number of path segments', 6, 'int', '每个 trial 按顺序轮换  Rotated across trials', G5],
-  ['seed', '随机种子  Random seed', 1, 'int', '所有条件相同  Same for all conditions', G5],
-  ['ringEvery', '光环间距 (m)  Ring spacing (m)', 6, 'num', '', G5],
-  ['fogFar', '雾远端 (m)  Fog far distance (m)', 90, 'num', '', G5],
-  ['fps', '目标帧率 (Hz)  Target frame rate (Hz)', 90, 'int', 'Quest 3: 72/90/120', G5],
+  ['tunnelR', ['隧道半径 (m)', 'Tunnel radius (m)', 'Rayon du tunnel (m)'], 3, 'num', ['越窄光流越强', 'Narrower = stronger optic flow', 'Plus étroit = flux optique plus fort'], G5],
+  ['bend', ['路径弯曲 (m / 20 m)', 'Path curvature (m per 20 m)', 'Courbure du trajet (m par 20 m)'], 6, 'num', ['0 = 直线', '0 = straight', '0 = droit'], G5],
+  ['nSegments', ['不同路段数', 'Number of path segments', 'Nombre de segments du trajet'], 6, 'int', ['每个 trial 按顺序轮换', 'Rotated across trials', 'Alternés d’un essai à l’autre'], G5],
+  ['seed', ['随机种子', 'Random seed', 'Graine aléatoire'], 1, 'int', ['所有条件相同', 'Same for all conditions', 'Identique pour toutes les conditions'], G5],
+  ['ringEvery', ['光环间距 (m)', 'Ring spacing (m)', 'Espacement des anneaux (m)'], 6, 'num', '', G5],
+  ['fogFar', ['雾远端 (m)', 'Fog far distance (m)', 'Distance du brouillard (m)'], 90, 'num', '', G5],
+  ['fps', ['目标帧率 (Hz)', 'Target frame rate (Hz)', 'Fréquence d’images visée (Hz)'], 90, 'int', 'Quest 3: 72/90/120', G5],
 
-  ['czN', '点数  Number of dots', 80, 'int', '仅在不保持密度时使用  Used only when density is not kept', G6],
-  ['czKeepDensity', '保持 Czuba 的点密度  Keep Czuba dot density', true, 'bool', '点数按环形面积自动计算（80 点 / 2.5–8°）  N scaled by annulus area', G6],
-  ['czSize', '点大小 (°)  Dot size (°)', 0.15, 'num', '9 arcmin', G6],
-  ['czEccMin', '环形内径 (°)  Annulus inner eccentricity (°)', 2.5, 'num', '', G6],
-  ['czEccMax', '环形外径 (°)  Annulus outer eccentricity (°)', 30, 'num', 'Czuba 原文 8°（显示器只有 22°）  Paper: 8° (22° display)', G6],
-  ['czDisp', '视差范围 ± (arcmin)  Disparity range ± (arcmin)', 72, 'num', '', G6],
-  ['czSpeed', '单眼速度 (°/s)  Monocular speed (°/s)', 0.6, 'num', '两眼相反方向  Opposite in the two eyes', G6],
-  ['czPlane', '注视平面距离 (m)  Fixation plane distance (m)', 1.5, 'num', '±72 arcmin 需 ≤ 3 m  ±72 arcmin needs ≤ 3 m', G6],
-  ['czGray', '中灰背景  Mid-gray background', true, 'bool', '不勾选则黑色  Unchecked: black', G6],
-  ['czNoise', '1/f 噪声纹理  1/f noise texture', true, 'bool', '注视点周围和环外，零视差  Around fixation and outside the annulus, zero disparity', G6],
-  ['czCenter', '中央噪声半径 (°)  Central noise radius (°)', 0.75, 'num', '', G6],
-  ['czSurround', '外围噪声起点 (°)  Surround noise starts at (°)', 31.8, 'num', 'Czuba 原文 9.8°  Paper: 9.8°', G6],
-  ['czBox', '注视方框边长 (°)  Fixation square size (°)', 0.5, 'num', '含 nonius 线  With nonius lines', G6],
+  ['czN', ['点数', 'Number of dots', 'Nombre de points'], 80, 'int', ['仅在不保持密度时使用', 'Used only when density is not kept', 'Utilisé seulement si la densité n’est pas conservée'], G6],
+  ['czKeepDensity', ['保持 Czuba 的点密度', 'Keep Czuba’s dot density', 'Conserver la densité de points de Czuba'], true, 'bool', ['点数按环形面积自动计算（80 点 / 2.5–8°）', 'N scaled by annulus area (80 dots / 2.5–8°)', 'N ajusté à l’aire de l’anneau (80 points / 2,5–8°)'], G6],
+  ['czSize', ['点大小 (°)', 'Dot size (°)', 'Taille des points (°)'], 0.15, 'num', '9 arcmin', G6],
+  ['czEccMin', ['环形内径 (°)', 'Annulus inner eccentricity (°)', 'Excentricité interne de l’anneau (°)'], 2.5, 'num', '', G6],
+  ['czEccMax', ['环形外径 (°)', 'Annulus outer eccentricity (°)', 'Excentricité externe de l’anneau (°)'], 30, 'num', ['Czuba 原文 8°（显示器只有 22°）', 'Paper: 8° (22° display)', 'Article : 8° (écran de 22°)'], G6],
+  ['czDisp', ['视差范围 ± (arcmin)', 'Disparity range ± (arcmin)', 'Plage de disparité ± (arcmin)'], 72, 'num', '', G6],
+  ['czSpeed', ['单眼速度 (°/s)', 'Monocular speed (°/s)', 'Vitesse monoculaire (°/s)'], 0.6, 'num', ['两眼相反方向', 'Opposite directions in the two eyes', 'Sens opposés dans les deux yeux'], G6],
+  ['czPlane', ['注视平面距离 (m)', 'Fixation plane distance (m)', 'Distance du plan de fixation (m)'], 1.5, 'num', ['±72 arcmin 需 ≤ 3 m', '±72 arcmin needs ≤ 3 m', '±72 arcmin exige ≤ 3 m'], G6],
+  ['czGray', ['中灰背景', 'Mid-gray background', 'Fond gris moyen'], true, 'bool', ['不勾选则黑色', 'Unchecked: black', 'Décoché : noir'], G6],
+  ['czNoise', ['1/f 噪声纹理', '1/f noise texture', 'Texture de bruit 1/f'], true, 'bool', ['注视点周围和环外，零视差', 'Around fixation and outside the annulus, zero disparity', 'Autour de la fixation et hors de l’anneau, disparité nulle'], G6],
+  ['czCenter', ['中央噪声半径 (°)', 'Central noise radius (°)', 'Rayon du bruit central (°)'], 0.75, 'num', '', G6],
+  ['czSurround', ['外围噪声起点 (°)', 'Surround noise starts at (°)', 'Début du bruit périphérique (°)'], 31.8, 'num', ['Czuba 原文 9.8°', 'Paper: 9.8°', 'Article : 9,8°'], G6],
+  ['czBox', ['注视方框边长 (°)', 'Fixation square size (°)', 'Côté du carré de fixation (°)'], 0.5, 'num', ['含 nonius 线', 'With nonius lines', 'Avec lignes de nonius'], G6],
 
-  ['mtBlock', '测试组  Block', 'baseline', ['baseline:无适应基线  Baseline (no adaptation)', 'Approaching:靠近适应  Toward adaptation', 'Receding:远离适应  Away adaptation'], '先做基线，再做适应组  Run the baseline first', G7],
-  ['mtInitAdapt', '初始适应 (s)  Initial adaptation (s)', 3, 'num', 'Czuba 用 100 s  Czuba used 100 s', G7],
-  ['mtTopUp', 'Top-up 适应 (s)  Top-up adaptation (s)', 3, 'num', 'Czuba 用 4 s  Czuba used 4 s', G7],
-  ['mtISI', '间隔 (s)  Interstimulus interval (s)', 1.25, 'num', '', G7],
-  ['mtTestDur', '测试刺激时长 (s)  Test duration (s)', 1, 'num', '', G7],
-  ['mtLife', '测试点寿命 (s)  Test dot lifetime (s)', 0.25, 'num', '', G7],
-  ['mtCoh', '一致性水平 (%)  Coherence levels (%)', '5,20,50,80,95', 'text', '靠近和远离各一组  Each used toward and away', G7],
-  ['mtReps', '每个水平重复次数  Repetitions per level', 8, 'int', 'Czuba 用 12–24  Czuba used 12–24', G7],
-  ['mtUnsure', '允许“无法确定”  Allow "unsure"', true, 'bool', '拟合时记 0.5；不勾选 = Czuba 的二选一  Scored 0.5; unchecked = 2AFC', G7],
-  ['mtPractice', '练习 trial 数  Practice trials', 4, 'int', '95% 一致性、有反馈、不计入数据  95% coherence, feedback, not analysed', G7],
-  ['mtBreak', '每隔多少 trial 休息  Break every N trials', 20, 'int', '休息后重新做初始适应；0 = 不休息  Initial adaptation repeated after break', G7],
-  ['mtBeep', '测试开始提示音  Beep at test onset', true, 'bool', '', G7],
-  ['mtLabels', '显示阶段文字  Show phase labels', true, 'bool', '在点区域上方  Above the dot field', G7],
+  ['mtBlock', ['测试组', 'Block', 'Bloc'], 'baseline',
+    ['baseline:无适应基线|Baseline (no adaptation)|Ligne de base (sans adaptation)', 'Approaching:靠近适应|Toward adaptation|Adaptation au rapprochement', 'Receding:远离适应|Away adaptation|Adaptation à l’éloignement'],
+    ['先做基线，再做适应组', 'Run the baseline first', 'Faire d’abord la ligne de base'], G7],
+  ['mtInitAdapt', ['初始适应 (s)', 'Initial adaptation (s)', 'Adaptation initiale (s)'], 3, 'num', ['Czuba 用 100 s', 'Czuba used 100 s', 'Czuba : 100 s'], G7],
+  ['mtTopUp', ['Top-up 适应 (s)', 'Top-up adaptation (s)', 'Adaptation de rappel (s)'], 3, 'num', ['Czuba 用 4 s', 'Czuba used 4 s', 'Czuba : 4 s'], G7],
+  ['mtISI', ['间隔 (s)', 'Interstimulus interval (s)', 'Intervalle inter-stimulus (s)'], 1.25, 'num', '', G7],
+  ['mtTestDur', ['测试刺激时长 (s)', 'Test duration (s)', 'Durée du test (s)'], 1, 'num', '', G7],
+  ['mtLife', ['测试点寿命 (s)', 'Test dot lifetime (s)', 'Durée de vie des points test (s)'], 0.25, 'num', '', G7],
+  ['mtCoh', ['一致性水平 (%)', 'Coherence levels (%)', 'Niveaux de cohérence (%)'], '5,20,50,80,95', 'text', ['靠近和远离各一组', 'Each used toward and away', 'Chacun en rapprochement et en éloignement'], G7],
+  ['mtReps', ['每个水平重复次数', 'Repetitions per level', 'Répétitions par niveau'], 8, 'int', ['Czuba 用 12–24', 'Czuba used 12–24', 'Czuba : 12–24'], G7],
+  ['mtUnsure', ['允许“无法确定”', 'Allow “unsure”', 'Autoriser « incertain »'], true, 'bool', ['拟合时记 0.5；不勾选 = Czuba 的二选一', 'Scored 0.5; unchecked = Czuba’s 2AFC', 'Compté 0,5 ; décoché = choix forcé de Czuba'], G7],
+  ['mtPractice', ['练习 trial 数', 'Practice trials', 'Essais d’entraînement'], 4, 'int', ['95% 一致性、有反馈、不计入数据', '95% coherence, with feedback, not analysed', 'Cohérence 95 %, avec rétroaction, non analysés'], G7],
+  ['mtBreak', ['每隔多少 trial 休息', 'Break every N trials', 'Pause tous les N essais'], 20, 'int', ['休息后重新做初始适应；0 = 不休息', 'Initial adaptation repeated after a break; 0 = no breaks', 'Adaptation initiale refaite après la pause ; 0 = pas de pause'], G7],
+  ['mtBeep', ['测试开始提示音', 'Beep at test onset', 'Bip au début du test'], true, 'bool', '', G7],
+  ['mtLabels', ['显示阶段文字', 'Show phase labels', 'Afficher le nom des phases'], true, 'bool', ['在点区域上方', 'Above the dot field', 'Au-dessus du champ de points'], G7],
 ];
 const DEFAULTS = Object.fromEntries(SCHEMA.map(s => [s[0], s[2]]));
 const LS_KEY = 'preadapt_params_v4';  // 删除的参数在旧缓存里会被忽略
@@ -112,19 +129,19 @@ function saveParams() { try { localStorage.setItem(LS_KEY, JSON.stringify(P)); }
 function buildForm() {
   const grid = document.getElementById('paramGrid');
   const groups = {};
-  for (const s of SCHEMA) (groups[s[5]] ||= []).push(s);
+  for (const s of SCHEMA) (groups[s[5][1]] ||= []).push(s);
   grid.innerHTML = '';
   for (const [g, items] of Object.entries(groups)) {
     const card = document.createElement('div'); card.className = 'card';
-    const h = document.createElement('h2'); h.textContent = g; card.appendChild(h);
+    const h = document.createElement('h2'); h.textContent = tr(items[0][5]); card.appendChild(h);
     for (const [key, label, , type, help] of items) {
       const row = document.createElement('div'); row.className = 'row';
-      const lab = document.createElement('label'); lab.htmlFor = 'p_' + key; lab.textContent = label;
-      if (help) { const sm = document.createElement('small'); sm.textContent = help; lab.appendChild(sm); }
+      const lab = document.createElement('label'); lab.htmlFor = 'p_' + key; lab.textContent = tr(label);
+      if (help) { const sm = document.createElement('small'); sm.textContent = tr(help); lab.appendChild(sm); }
       let inp;
       if (Array.isArray(type)) {
         inp = document.createElement('select');
-        for (const o of type) { const k = o.indexOf(':'); const v = o.slice(0, k), t = o.slice(k + 1); const op = document.createElement('option'); op.value = v; op.textContent = t; inp.appendChild(op); }
+        for (const o of type) { const k = o.indexOf(':'); const v = o.slice(0, k), t = tr(o.slice(k + 1).split('|')); const op = document.createElement('option'); op.value = v; op.textContent = t; inp.appendChild(op); }
         inp.value = P[key];
       } else {
         inp = document.createElement('input');
@@ -146,9 +163,10 @@ function buildForm() {
 }
 
 // ------------------------------------------------------------------ 条件（手动选择）
-const COND_CN = { NoAdapt: '无适应（注视点） No adaptation (fixation)', StaticDots: '静止 dots  Static dots', Approaching: '靠近 dots  Approaching dots', Receding: '远离 dots  Receding dots' };
-const COND_SHORT = { NoAdapt: ['无适应', 'No adaptation'], StaticDots: ['静止 dots', 'Static dots'], Approaching: ['靠近 dots', 'Approaching dots'], Receding: ['远离 dots', 'Receding dots'] };
-function activeCondition() { return P.cond in COND_CN ? P.cond : 'NoAdapt'; }
+const COND_NAME = { NoAdapt: ['无适应（注视点）', 'No adaptation (fixation)', 'Sans adaptation (point de fixation)'], StaticDots: ['静止 dots', 'Static dots', 'Points statiques'],
+  Approaching: ['靠近 dots', 'Approaching dots', 'Points qui s’approchent'], Receding: ['远离 dots', 'Receding dots', 'Points qui s’éloignent'] };
+const condName = c => tr(COND_NAME[c]);
+function activeCondition() { return P.cond in COND_NAME ? P.cond : 'NoAdapt'; }
 
 // ------------------------------------------------------------------ SSQ (Kennedy et al., 1993)
 // 英文：Kennedy et al. (1993) 原版条目与原版问卷表格的等级和脚注。
@@ -194,8 +212,7 @@ const SSQ_TEXT = {
         source: "Version française : Laboratoire de Cyberpsychologie de l'UQO (Bouchard, Robillard & Renaud, 2007; Bouchard, St-Jacques, Renaud & Wiederhold, 2009), adaptée de Kennedy et al. (1993).",
         pre: "Pré-exposition (avant la RV)", post: 'Post-exposition (après la session)', clear: 'Effacer', answered: 'Répondu', incomplete: 'incomplet' },
 };
-let ssqLang = (() => { try { return localStorage.getItem('preadapt_ssq_lang') || 'en'; } catch { return 'en'; } })();
-if (!SSQ_TEXT[ssqLang]) ssqLang = 'en';
+let ssqLang = lang; // 问卷语言跟随整页语言
 const ssqTime = {};
 function buildSSQ(id) {
   const box = document.getElementById(id);
@@ -240,12 +257,11 @@ function applySSQLang(id) { // 只换文字，已选的答案保留
   box.querySelector('.ssqscore').textContent = fmtSSQ(readSSQ(id));
 }
 function setSSQLang(lang) {
-  ssqLang = lang; try { localStorage.setItem('preadapt_ssq_lang', lang); } catch {}
+  ssqLang = lang;
   const L = SSQ_TEXT[lang];
   document.getElementById('ssqTitle').textContent = L.title;
   document.getElementById('ssqInstr').textContent = L.instr;
   document.getElementById('ssqSource').textContent = L.source;
-  document.querySelectorAll('#ssqLang button').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang ? 'true' : 'false'));
   ['ssqPre', 'ssqPost'].forEach(applySSQLang);
 }
 function readSSQ(id) {
@@ -275,7 +291,7 @@ function ssqRows() {
   });
 }
 function paramRows() {
-  return SCHEMA.map(([key, label, def, type, help, group]) => ({ group, key, label, value: P[key], default: def, note: help }));
+  return SCHEMA.map(([key, label, def, type, help, group]) => ({ group: tr(group), key, label: tr(label), value: P[key], default: def, note: tr(help) }));
 }
 
 // ------------------------------------------------------------------ 随机数
@@ -550,19 +566,18 @@ const panel = (() => {
   return {
     message(lines) {
       bg(); g.fillStyle = '#e8eaee'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const sp = lines.length > 5 ? 54 : 64;
+      const sp = lines.length > 5 ? 58 : 70;
       lines.forEach((l, i) => {
-        const head = i < 2 && lines.length > 2; // 前两行是中英文标题
-        g.font = font(head ? (i === 0 ? 42 : 32) : 27, head ? 700 : 400);
-        g.fillStyle = head ? '#e8eaee' : (i % 2 === 0 ? '#e8eaee' : '#9aa1ad');
-        g.fillText(l, 512, 256 + (i - (lines.length - 1) / 2) * sp);
+        const head = i === 0 && lines.length > 1; // 第一行是标题
+        g.font = font(head ? 42 : (l.length > 46 ? 25 : 29), head ? 700 : 400);
+        g.fillStyle = head ? '#e8eaee' : (i === lines.length - 1 && lines.length > 2 ? '#9aa1ad' : '#cfd3da');
+        g.fillText(l, 512, 256 + (i - (lines.length - 1) / 2) * sp, 990);
       });
       tex.needsUpdate = true; place(); mesh.visible = true;
     },
     fms(v) {
       bg(); g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillStyle = '#e8eaee'; g.font = font(38, 700); g.fillText('现在有多恶心 / 不舒服？', 512, 50);
-      g.fillStyle = '#9aa1ad'; g.font = font(28, 500); g.fillText('How sick or uncomfortable do you feel right now?', 512, 92);
+      g.fillStyle = '#e8eaee'; g.font = font(38, 700); g.fillText(L3('现在有多恶心 / 不舒服？', 'How sick or uncomfortable do you feel right now?', 'À quel point vous sentez-vous malade ou inconfortable en ce moment ?'), 512, 70, 990);
       g.font = font(84, 800); g.fillStyle = '#4fb3e8'; g.fillText(String(v), 512, 170);
       const x0 = 72, w = 880, y = 270;
       for (let i = 0; i <= 20; i++) {
@@ -573,27 +588,22 @@ const panel = (() => {
         if (i % 5 === 0) g.fillText(String(i), x, y + 50);
       }
       g.font = font(24); g.fillStyle = '#9aa1ad'; g.textAlign = 'left';
-      g.fillText('0 = 完全没有不适', x0 - 15, 365); g.fillText('No sickness at all', x0 - 15, 395);
-      g.textAlign = 'right'; g.fillText('20 = 非常恶心，快要吐了', x0 + w + 15, 365); g.fillText('Frank sickness', x0 + w + 15, 395);
-      g.textAlign = 'center'; g.fillStyle = '#cfd3da'; g.font = font(25);
-      g.fillText('摇杆左右调整，扣扳机确认', 512, 445); g.fillText('Thumbstick left/right to adjust, trigger to confirm', 512, 478);
+      g.fillText(L3('0 = 完全没有不适', '0 = No sickness at all', '0 = Aucun malaise'), x0 - 15, 375);
+      g.textAlign = 'right'; g.fillText(L3('20 = 非常恶心，快要吐了', '20 = Frank sickness', '20 = Nausée franche'), x0 + w + 15, 375);
+      g.textAlign = 'center'; g.fillStyle = '#cfd3da'; g.font = font(26);
+      g.fillText(L3('摇杆左右调整，扣扳机确认', 'Thumbstick left/right to adjust, trigger to confirm', 'Joystick gauche/droite pour ajuster, gâchette pour valider'), 512, 455, 990);
       tex.needsUpdate = true; mesh.visible = true;
     },
     choice(q, opts, sel, footer) {
       bg(); g.textAlign = 'center'; g.textBaseline = 'middle';
-      const [qc, qe] = q.split('\n');
-      g.fillStyle = '#e8eaee'; g.font = font(38, 700); g.fillText(qc, 512, 75);
-      if (qe) { g.fillStyle = '#9aa1ad'; g.font = font(28, 500); g.fillText(qe, 512, 118); }
+      g.fillStyle = '#e8eaee'; g.font = font(38, 700); g.fillText(q, 512, 95, 990);
       opts.forEach((o, i) => {
         const x = 512 + (i - (opts.length - 1) / 2) * 300;
-        const [oc, oe] = o.split('\n');
-        g.fillStyle = i === sel ? '#4fb3e8' : '#2a2f3a'; g.beginPath(); g.roundRect(x - 130, 180, 260, 130, 18); g.fill();
-        g.fillStyle = i === sel ? '#04121c' : '#e8eaee'; g.font = font(36, 700); g.fillText(oc, x, 228);
-        if (oe) { g.font = font(26, 500); g.fillText(oe, x, 272); }
+        g.fillStyle = i === sel ? '#4fb3e8' : '#2a2f3a'; g.beginPath(); g.roundRect(x - 135, 180, 270, 130, 18); g.fill();
+        g.fillStyle = i === sel ? '#04121c' : '#e8eaee'; g.font = font(o.length > 12 ? 28 : 36, 700); g.fillText(o, x, 245, 255);
       });
       g.font = font(25); g.fillStyle = '#cfd3da';
-      const [f1, f2] = footer || ['摇杆左右选择，扣扳机确认', 'Thumbstick left/right to choose, trigger to confirm'];
-      g.fillText(f1, 512, 400); g.fillText(f2, 512, 435);
+      g.fillText(footer || L3('摇杆左右选择，扣扳机确认', 'Thumbstick left/right to choose, trigger to confirm', 'Joystick gauche/droite pour choisir, gâchette pour valider'), 512, 410, 990);
       tex.needsUpdate = true; mesh.visible = true;
     },
     place,
@@ -907,13 +917,15 @@ function logisticFit(xs, ys) { // p = 1/(1+exp(-(a+bx)))，IRLS；返回 Czuba �
 const MT_KEY = 'preadapt_mae_results_v1';
 function mtLoad() { try { return JSON.parse(localStorage.getItem(MT_KEY) || '[]'); } catch { return []; } }
 function mtSave(list) { try { localStorage.setItem(MT_KEY, JSON.stringify(list)); } catch {} }
-const MT_BLOCK = { baseline: ['无适应基线', 'Baseline (no adaptation)'], Approaching: ['靠近适应', 'Toward adaptation'], Receding: ['远离适应', 'Away adaptation'] };
+const MT_BLOCK = { baseline: ['无适应基线', 'Baseline (no adaptation)', 'Ligne de base (sans adaptation)'], Approaching: ['靠近适应', 'Toward adaptation', 'Adaptation au rapprochement'], Receding: ['远离适应', 'Away adaptation', 'Adaptation à l’éloignement'] };
+const blockName = b => tr(MT_BLOCK[b]);
 
 async function askToward() { // 左 = 靠近，右 = 远离，下 / 扳机 = 无法确定（若允许）
-  const opts = P.mtUnsure ? ['← 靠近\nToward', '↓ 无法确定\nUnsure', '远离 →\nAway'] : ['← 靠近\nToward', '远离 →\nAway'];
-  panel.place(); panel.choice('点在靠近还是远离？\nWere the dots moving toward or away?', opts, -1,
-    P.mtUnsure ? ['摇杆向左 / 向右直接作答；向下或扣扳机 = 无法确定', 'Stick left / right answers directly; down or trigger = unsure']
-               : ['摇杆向左 / 向右直接作答', 'Stick left / right answers directly']);
+  const tw = L3('← 靠近', '← Toward', '← Rapprochement'), aw = L3('远离 →', 'Away →', 'Éloignement →'), un = L3('↓ 无法确定', '↓ Unsure', '↓ Incertain');
+  const opts = P.mtUnsure ? [tw, un, aw] : [tw, aw];
+  panel.place(); panel.choice(L3('点在靠近还是远离？', 'Were the dots moving toward you or away?', 'Les points se rapprochaient-ils ou s’éloignaient-ils ?'), opts, -1,
+    P.mtUnsure ? L3('摇杆向左 / 向右直接作答；向下或扣扳机 = 无法确定', 'Stick left / right answers directly; down or trigger = unsure', 'Joystick à gauche / à droite pour répondre ; vers le bas ou gâchette = incertain')
+               : L3('摇杆向左 / 向右直接作答', 'Stick left / right answers directly', 'Joystick à gauche / à droite pour répondre'));
   consumeConfirm(); consumeStep(); consumeDown();
   const t0 = state.now; let res = null;
   await waitUntil(() => {
@@ -932,15 +944,15 @@ async function askToward() { // 左 = 靠近，右 = 远离，下 / 扳机 = 无
 async function mtTrial(dir, coh, idx, total, tag) { // 一个 trial：top-up → ISI → 测试 → 作答
   const lab = t => P.mtLabels ? t : '';
   const rec = { coherence: coh };
-  if (dir !== 0) { czStart('adapt', { dir }); czCue('adapt', lab(`适应 Adapt   ${tag}${idx}/${total}`)); }
-  else { czStart('fix'); czCue('fix', lab(`准备 Get ready   ${tag}${idx}/${total}`)); }
+  if (dir !== 0) { czStart('adapt', { dir }); czCue('adapt', lab(`${L3('适应', 'Adapt', 'Adaptation')}   ${tag}${idx}/${total}`)); }
+  else { czStart('fix'); czCue('fix', lab(`${L3('准备', 'Get ready', 'Préparez-vous')}   ${tag}${idx}/${total}`)); }
   setPhase(tag ? 'mt_practice_topup' : 'mt_topup'); rec.t_topup = nowS().toFixed(4);
   await waitSec(P.mtTopUp); if (state.aborted) return null;
   czStart('fix'); czCue('fix', lab(`${tag}${idx}/${total}`)); setPhase(tag ? 'mt_practice_isi' : 'mt_isi');
   await waitSec(P.mtISI); if (state.aborted) return null;
-  czStart('test', { coh }); czCue('test', lab('测试 Test')); beep(); setPhase(tag ? 'mt_practice_test' : 'mt_test'); rec.t_test = nowS().toFixed(4);
+  czStart('test', { coh }); czCue('test', lab(L3('测试', 'Test', 'Test'))); beep(); setPhase(tag ? 'mt_practice_test' : 'mt_test'); rec.t_test = nowS().toFixed(4);
   await waitSec(P.mtTestDur); if (state.aborted) return null;
-  czStart('fix'); czCue('respond', lab('请作答 Respond')); setPhase(tag ? 'mt_practice_response' : 'mt_response'); rec.t_response_on = nowS().toFixed(4);
+  czStart('fix'); czCue('respond', lab(L3('请作答', 'Respond', 'Répondez'))); setPhase(tag ? 'mt_practice_response' : 'mt_response'); rec.t_response_on = nowS().toFixed(4);
   const r = await askToward();
   Object.assign(rec, { response_toward: r.toward, response: r.label, rt: r.rt });
   return rec;
@@ -949,9 +961,9 @@ async function mtTrial(dir, coh, idx, total, tag) { // 一个 trial：top-up →
 async function mtInitialAdapt(dir, again) {
   if (dir === 0 || P.mtInitAdapt <= 0) return;
   czStart('fix'); czCue('fix', '');
-  await waitConfirm([again ? '继续：先重新适应' : '开始：先适应', again ? 'Resume: adaptation first' : 'Start: adaptation first',
-    `接下来 ${P.mtInitAdapt} s 只有运动的点，请一直盯住中央注视点`, `For ${P.mtInitAdapt} s you will see moving dots. Keep fixating the centre.`, '扣扳机开始 / Trigger to start', '']);
-  setPhase('mt_init_adapt'); czStart('adapt', { dir }); czCue('adapt', P.mtLabels ? '适应 Adapt' : '');
+  await waitConfirm([again ? L3('继续：先重新适应', 'Resume: adaptation first', 'Reprise : d’abord l’adaptation') : L3('开始：先适应', 'Start: adaptation first', 'Début : d’abord l’adaptation'),
+    L3(`接下来 ${P.mtInitAdapt} s 只有运动的点，请一直盯住中央注视点`, `For ${P.mtInitAdapt} s you will see moving dots. Keep fixating the centre.`, `Pendant ${P.mtInitAdapt} s, vous verrez des points en mouvement. Gardez les yeux sur le centre.`), L3('扣扳机开始', 'Pull the trigger to start', 'Appuyez sur la gâchette pour commencer')]);
+  setPhase('mt_init_adapt'); czStart('adapt', { dir }); czCue('adapt', P.mtLabels ? L3('适应', 'Adapt', 'Adaptation') : '');
   await waitSec(P.mtInitAdapt);
 }
 
@@ -968,39 +980,44 @@ async function runMaeTest() {
     block, params: { ...P }, userAgent: navigator.userAgent, xr: renderer.xr.isPresenting, frameRate: renderer.xr.getSession()?.frameRate ?? null };
   placeRigAtSegment(0); showScene(false);
   czStart('fix'); czCue('fix', '');
-  const respLine = P.mtUnsure ? ['作答：摇杆左 = 靠近，右 = 远离，下（或扳机）= 无法确定', 'Respond: stick left = toward, right = away, down (or trigger) = unsure']
-                              : ['作答：摇杆左 = 靠近，右 = 远离（必须二选一）', 'Respond: stick left = toward, right = away (forced choice)'];
-  await waitConfirm(['后效测试：' + MT_BLOCK[block][0], 'MAE test: ' + MT_BLOCK[block][1],
-    '请全程盯住中央的注视点，不要看别处', 'Keep your eyes on the central fixation point throughout.', '扣扳机继续 / Trigger to continue', '']);
-  await waitConfirm(['每个 trial 的顺序  Each trial', '',
-    (dir !== 0 ? `① 适应 ${P.mtTopUp} s` : `① 准备 ${P.mtTopUp} s`) + ` → ② 空白 ${P.mtISI} s`,
-    (dir !== 0 ? `(1) Adapt ${P.mtTopUp} s` : `(1) Get ready ${P.mtTopUp} s`) + ` → (2) blank ${P.mtISI} s`,
-    `③ 测试 ${P.mtTestDur} s${P.mtBeep ? '（开始时“嘀”一声）' : ''} → ④ 作答`,
-    `(3) Test ${P.mtTestDur} s${P.mtBeep ? ' (beep at onset)' : ''} → (4) respond`]);
-  await waitConfirm(['只判断“测试”阶段的点', 'Judge only the dots during the test phase', respLine[0], respLine[1], '扣扳机继续 / Trigger to continue', '']);
+  const respLine = P.mtUnsure ? L3('作答：摇杆左 = 靠近，右 = 远离，下（或扳机）= 无法确定', 'Respond: stick left = toward, right = away, down (or trigger) = unsure', 'Réponse : joystick à gauche = rapprochement, à droite = éloignement, vers le bas (ou gâchette) = incertain')
+                              : L3('作答：摇杆左 = 靠近，右 = 远离（必须二选一）', 'Respond: stick left = toward, right = away (forced choice)', 'Réponse : joystick à gauche = rapprochement, à droite = éloignement (choix forcé)');
+  await waitConfirm([L3('后效测试：', 'MAE test: ', 'Test de l’effet consécutif : ') + blockName(block),
+    L3('请全程盯住中央的注视点，不要看别处', 'Keep your eyes on the central fixation point throughout.', 'Gardez les yeux sur le point de fixation central tout au long du test.'), L3('扣扳机继续', 'Pull the trigger to continue', 'Appuyez sur la gâchette pour continuer')]);
+  await waitConfirm([L3('每个 trial 的顺序', 'Each trial', 'Déroulement d’un essai'),
+    L3((dir !== 0 ? `① 适应 ${P.mtTopUp} s` : `① 准备 ${P.mtTopUp} s`) + ` → ② 空白 ${P.mtISI} s`,
+       (dir !== 0 ? `(1) Adapt ${P.mtTopUp} s` : `(1) Get ready ${P.mtTopUp} s`) + ` → (2) blank ${P.mtISI} s`,
+       (dir !== 0 ? `(1) Adaptation ${P.mtTopUp} s` : `(1) Préparation ${P.mtTopUp} s`) + ` → (2) écran vide ${P.mtISI} s`),
+    L3(`③ 测试 ${P.mtTestDur} s${P.mtBeep ? '（开始时“嘀”一声）' : ''} → ④ 作答`,
+       `(3) Test ${P.mtTestDur} s${P.mtBeep ? ' (beep at onset)' : ''} → (4) respond`,
+       `(3) Test ${P.mtTestDur} s${P.mtBeep ? ' (bip au début)' : ''} → (4) réponse`), L3('扣扳机继续', 'Pull the trigger to continue', 'Appuyez sur la gâchette pour continuer')]);
+  await waitConfirm([L3('只判断“测试”阶段的点', 'Judge only the dots during the test phase', 'Jugez uniquement les points de la phase de test'), respLine, L3('扣扳机继续', 'Pull the trigger to continue', 'Appuyez sur la gâchette pour continuer')]);
   logEvent('mae_test_start', block);
 
   // 练习（无适应、95% 一致性、有反馈、不计入数据）
   if (P.mtPractice > 0) {
-    await waitConfirm(['先做 ' + P.mtPractice + ' 个练习', `First, ${P.mtPractice} practice trials`, '练习会告诉你对错，正式测试不会', 'Practice gives feedback; the real test does not', '扣扳机开始 / Trigger to start', '']);
+    await waitConfirm([L3(`先做 ${P.mtPractice} 个练习`, `First, ${P.mtPractice} practice trials`, `D’abord, ${P.mtPractice} essais d’entraînement`),
+      L3('练习会告诉你对错，正式测试不会', 'Practice gives feedback; the real test does not', 'L’entraînement indique si la réponse est correcte ; le test réel, non'), L3('扣扳机开始', 'Pull the trigger to start', 'Appuyez sur la gâchette pour commencer')]);
     for (let i = 0; i < P.mtPractice && !state.aborted; i++) {
       const coh = (i % 2 ? -1 : 1) * 0.95;
-      const r = await mtTrial(0, coh, i + 1, P.mtPractice, '练习 Practice ');
+      const r = await mtTrial(0, coh, i + 1, P.mtPractice, L3('练习 ', 'Practice ', 'Entraînement '));
       if (!r) break;
       log.events.push({ t: nowS().toFixed(4), utc: new Date().toISOString(), trial: -(i + 1), event: 'practice', info: `coh=${coh};resp=${r.response}` });
       const ok = (coh > 0 && r.response === 'toward') || (coh < 0 && r.response === 'away');
       czCue('fix', '');
-      await waitConfirm([ok ? '正确 ✓' : (r.response === 'unsure' ? '无法确定' : '错误 ✗'), ok ? 'Correct' : (r.response === 'unsure' ? 'Unsure' : 'Incorrect'),
-        `刚才的点在${coh > 0 ? '靠近' : '远离'}`, `The dots were moving ${coh > 0 ? 'toward you' : 'away'}`, '扣扳机继续 / Trigger to continue', '']);
+      await waitConfirm([ok ? L3('正确 ✓', 'Correct ✓', 'Correct ✓') : (r.response === 'unsure' ? L3('无法确定', 'Unsure', 'Incertain') : L3('错误 ✗', 'Incorrect ✗', 'Incorrect ✗')),
+        coh > 0 ? L3('刚才的点在靠近', 'The dots were moving toward you', 'Les points se rapprochaient') : L3('刚才的点在远离', 'The dots were moving away', 'Les points s’éloignaient'), L3('扣扳机继续', 'Pull the trigger to continue', 'Appuyez sur la gâchette pour continuer')]);
     }
-    if (!state.aborted) await waitConfirm(['练习结束，正式开始', 'Practice done. The test starts now.', '不再有对错反馈', 'No more feedback', '扣扳机继续 / Trigger to continue', '']);
+    if (!state.aborted) await waitConfirm([L3('练习结束，正式开始', 'Practice done. The test starts now.', 'Entraînement terminé. Le test commence.'),
+      L3('不再有对错反馈', 'No more feedback', 'Plus de rétroaction'), L3('扣扳机继续', 'Pull the trigger to continue', 'Appuyez sur la gâchette pour continuer')]);
   }
 
   await mtInitialAdapt(dir, false);
   for (let k = 0; k < list.length && !state.aborted; k++) {
     if (P.mtBreak > 0 && k > 0 && k % P.mtBreak === 0) {
       czStart('fix'); czCue('fix', ''); setPhase('mt_break');
-      await waitConfirm(['休息一下', 'Take a short break', `已完成 ${k} / ${list.length}`, `${k} of ${list.length} done`, '准备好后扣扳机继续', 'Trigger when ready']);
+      await waitConfirm([L3('休息一下', 'Take a short break', 'Faites une courte pause'), L3(`已完成 ${k} / ${list.length}`, `${k} of ${list.length} done`, `${k} sur ${list.length} terminés`),
+        L3('准备好后扣扳机继续', 'Pull the trigger when ready', 'Appuyez sur la gâchette quand vous êtes prêt(e)')]);
       await mtInitialAdapt(dir, true);
     }
     state.trial = k + 1;
@@ -1023,7 +1040,8 @@ async function runMaeTest() {
   logEvent('mae_test_end', state.aborted ? 'aborted' : 'completed');
   state.aborted = false; setPhase('mt_end');
   const pseTxt = fit ? `PSE = ${(fit.pse * 100).toFixed(1)}%` : 'PSE: –';
-  if (state.desktop || renderer.xr.isPresenting) await waitConfirm(['后效测试结束，谢谢！', 'MAE test finished, thank you!', pseTxt + '（正值 = 需要更多“靠近”一致性才能抵消）', pseTxt + ' (positive = more toward coherence needed to null)']);
+  if (state.desktop || renderer.xr.isPresenting) await waitConfirm([L3('后效测试结束，谢谢！', 'MAE test finished. Thank you!', 'Test terminé. Merci !'),
+    pseTxt + L3('（正值 = 需要更多“靠近”一致性才能抵消）', ' (positive = more toward coherence needed to null)', ' (positif = plus de cohérence en rapprochement nécessaire pour annuler)')]);
   finishMae();
 }
 
@@ -1031,10 +1049,10 @@ function mtSummaryText() {
   const rows = mtLoad().filter(r => r.participant === P.pid);
   if (!rows.length) return '';
   const last = {}; for (const r of rows) last[r.block] = r;
-  let s = '\n本被试已完成的后效测试（每种取最近一次） Completed MAE blocks for this participant (latest of each):';
-  for (const [b, r] of Object.entries(last)) s += `\n  ${MT_BLOCK[b][0]} ${MT_BLOCK[b][1]}: PSE = ${(r.pse * 100).toFixed(1)}%, slope β = ${r.beta}, n = ${r.n}`;
+  let s = '\n' + L3('本被试已完成的后效测试（每种取最近一次）：', 'Completed MAE blocks for this participant (latest of each):', 'Blocs terminés pour ce participant (le plus récent de chaque) :');
+  for (const [b, r] of Object.entries(last)) s += `\n  ${blockName(b)}: PSE = ${(r.pse * 100).toFixed(1)}%, ${L3('斜率', 'slope', 'pente')} β = ${r.beta}, n = ${r.n}`;
   if (last.baseline) for (const b of ['Approaching', 'Receding']) if (last[b])
-    s += `\n  后效大小 MAE size（${MT_BLOCK[b][0]} − 基线 baseline）: ${((last[b].pse - last.baseline.pse) * 100).toFixed(1)}%`;
+    s += `\n  ${L3('后效大小', 'MAE size', 'Taille de l’effet consécutif')} (${blockName(b)} − ${blockName('baseline')}): ${((last[b].pse - last.baseline.pse) * 100).toFixed(1)}%`;
   return s;
 }
 
@@ -1102,10 +1120,10 @@ async function waitConfirm(lines) {
 async function runPreview() {
   state.running = true; state.previewOnly = true; state.aborted = false;
   placeRigAtSegment(0);
-  await waitConfirm(['飞行预览', 'Flight preview', '扣扳机 / 按 Enter 播放 5 s 飞行', 'Trigger / Enter: play the 5-s flight']);
+  await waitConfirm([L3('飞行预览', 'Flight preview', 'Aperçu du vol'), L3(`扣扳机 / 按 Enter 播放 ${P.flightDur} s 飞行`, `Trigger / Enter: play the ${P.flightDur}-s flight`, `Gâchette / Entrée : lancer le vol de ${P.flightDur} s`)]);
   while (!state.aborted) {
     await runFlight(0);
-    await waitConfirm(['预览结束', 'Preview finished', '扣扳机再播放一次；B 键 / Esc 退出', 'Trigger: play again; B / Esc: exit']);
+    await waitConfirm([L3('预览结束', 'Preview finished', 'Aperçu terminé'), L3('扣扳机再播放一次；B 键 / Esc 退出', 'Trigger: play again; B / Esc: exit', 'Gâchette : rejouer ; B / Échap : quitter')]);
   }
   finish(false);
 }
@@ -1114,10 +1132,11 @@ async function runDotsPreview() {
   state.running = true; state.previewOnly = true; state.aborted = false;
   const cond = P.cond === 'NoAdapt' ? 'Approaching' : P.cond;
   placeRigAtSegment(0);
-  await waitConfirm(['Dots 预览：' + COND_SHORT[cond][0], 'Dots preview: ' + COND_SHORT[cond][1], '扣扳机 / 按 Enter 播放 ' + P.adaptDur + ' s（条件取“实验条件”的选择）', 'Trigger / Enter: play ' + P.adaptDur + ' s (uses the selected condition)']);
+  await waitConfirm([L3('Dots 预览：', 'Dots preview: ', 'Aperçu des points : ') + condName(cond),
+    L3(`扣扳机 / 按 Enter 播放 ${P.adaptDur} s（条件取“实验条件”的选择）`, `Trigger / Enter: play ${P.adaptDur} s (uses the selected condition)`, `Gâchette / Entrée : lancer ${P.adaptDur} s (selon la condition choisie)`)]);
   while (!state.aborted) {
     await runAdapter(cond);
-    await waitConfirm(['预览结束', 'Preview finished', '扣扳机再播放一次；B 键 / Esc 退出', 'Trigger: play again; B / Esc: exit']);
+    await waitConfirm([L3('预览结束', 'Preview finished', 'Aperçu terminé'), L3('扣扳机再播放一次；B 键 / Esc 退出', 'Trigger: play again; B / Esc: exit', 'Gâchette : rejouer ; B / Échap : quitter')]);
   }
   finish(false);
 }
@@ -1133,7 +1152,9 @@ async function runSession() {
   placeRigAtSegment(0);
   showScene(false);
   logEvent('session_ready', cond);
-  await waitConfirm(['准备好后扣扳机开始', 'Pull the trigger when ready', '每次：先看点 → 再看一段飞行 → 给恶心程度打分', 'Each trial: dots → a short flight → rate your sickness', '任何时候想停止，请按 B/Y 键或摘下头显', 'To stop at any time, press B/Y or remove the headset']);
+  await waitConfirm([L3('准备好后扣扳机开始', 'Pull the trigger when ready', 'Appuyez sur la gâchette quand vous êtes prêt(e)'),
+    L3('每次：先看点 → 再看一段飞行 → 给恶心程度打分', 'Each trial: dots → a short flight → rate your sickness', 'Chaque essai : points → court vol → évaluez votre malaise'),
+    L3('任何时候想停止，请按 B/Y 键或摘下头显', 'To stop at any time, press B/Y or remove the headset', 'Pour arrêter à tout moment, appuyez sur B/Y ou retirez le casque')]);
   logEvent('session_start', cond);
 
   let lastFms = 0, stopped = false;
@@ -1163,15 +1184,18 @@ async function runSession() {
   }
 
   if (!stopped && !state.aborted && P.maeProbes > 0 && cond !== 'NoAdapt') {
-    await waitConfirm(['接下来：判断点的运动方向', 'Next: judge the motion of the dots', '先看一段运动的点，再看静止的点，请回答静止的点“看起来”在怎么动', 'Moving dots, then static dots: how do the static dots appear to move?']);
+    await waitConfirm([L3('接下来：判断点的运动方向', 'Next: judge the motion of the dots', 'Ensuite : jugez le mouvement des points'),
+      L3('先看运动的点，再看静止的点', 'First moving dots, then static dots', 'D’abord des points en mouvement, puis des points immobiles'),
+      L3('请回答静止的点“看起来”在怎么动', 'How do the static dots appear to move?', 'Comment les points immobiles semblent-ils bouger ?')]);
     for (let i = 1; i <= P.maeProbes && !state.aborted; i++) {
       state.trial = 1000 + i;
       setPhase('mae_blank'); placeRigAtSegment(0); await waitSec(P.preBlank);
       setPhase('mae_adapt'); const tA = nowS(); await runAdapter(cond);
       setPhase('mae_test'); const tT = nowS(); startDots('Static'); if (P.fixAll) showFixation(true); await waitSec(P.maeTestDur); stopDots(); showFixation(false);
       setPhase('mae_response');
-      const c = await askChoice('静止的点看起来在…\nThe static dots appear to be…', ['靠近\nApproaching', '不动\nNot moving', '远离\nReceding']);
-      log.mae.push({ participant: P.pid, session: P.session, condition: cond, probe: i, t_adapt: tA.toFixed(4), t_test: tT.toFixed(4), response: (c.value || '').split('\n')[1] || c.value, rt: c.rt });
+      const probeOpts = [L3('靠近', 'Approaching', 'Se rapprochent'), L3('不动', 'Not moving', 'Immobiles'), L3('远离', 'Receding', 'S’éloignent')];
+      const c = await askChoice(L3('静止的点看起来在…', 'The static dots appear to be…', 'Les points immobiles semblent…'), probeOpts);
+      log.mae.push({ participant: P.pid, session: P.session, condition: cond, probe: i, t_adapt: tA.toFixed(4), t_test: tT.toFixed(4), response: ['Approaching', 'Not moving', 'Receding'][probeOpts.indexOf(c.value)] ?? '', rt: c.rt });
       setPhase('iti'); await waitSec(P.iti);
     }
   }
@@ -1182,7 +1206,8 @@ async function runSession() {
   log.meta.lastFms = lastFms;
   logEvent('session_end', state.aborted ? 'aborted' : stopped ? 'stop_rule' : 'completed');
   state.aborted = false;
-  if (state.desktop || renderer.xr.isPresenting) await waitConfirm(['实验结束，谢谢！', 'Session finished, thank you!', '请摘下头显（扣扳机 / Enter 返回）', 'Please remove the headset (trigger / Enter to return)']);
+  if (state.desktop || renderer.xr.isPresenting) await waitConfirm([L3('实验结束，谢谢！', 'Session finished. Thank you!', 'Session terminée. Merci !'),
+    L3('请摘下头显（扣扳机 / Enter 返回）', 'Please remove the headset (trigger / Enter to return)', 'Veuillez retirer le casque (gâchette / Entrée pour revenir)')]);
   finish(true);
 }
 
@@ -1193,13 +1218,15 @@ async function finishMae() {
   const box = document.getElementById('resultBox'); box.style.display = 'block';
   const f = log.meta.fit, b = log.meta.block;
   document.getElementById('resultText').textContent =
-    `后效测试 MAE test：${MT_BLOCK[b][0]}  ${MT_BLOCK[b][1]}\n完成 trial  Trials completed：${log.meta.trialsCompleted}${log.meta.aborted ? '（中止 aborted：' + log.meta.abortReason + '）' : ''}` +
-    (f ? `\nPSE = ${(f.pse * 100).toFixed(1)}%  (shift α = ${(f.alpha * 100).toFixed(1)}%, slope β = ${f.beta.toFixed(3)})；“无法确定”记 0.5  unsure scored 0.5` : '\n数据不足，无法拟合 Not enough data to fit') +
-    `\n无法确定 Unsure：${log.meta.nUnsure ?? 0} 次` + (log.meta.fitExcludingUnsure ? `；剔除后 excluding unsure：PSE = ${(log.meta.fitExcludingUnsure.pse * 100).toFixed(1)}%` : '') +
-    (f && (Math.abs(f.pse) > 0.95 || f.beta < 0.5) ? '\n注意：拟合不可靠（PSE 超出测试范围或斜率过平），可能是作答随机或 trial 太少。 Warning: unreliable fit (PSE outside tested range or flat slope).' : '') +
+    `${L3('后效测试：', 'MAE test: ', 'Test de l’effet consécutif : ')}${blockName(b)}\n${L3('完成 trial：', 'Trials completed: ', 'Essais terminés : ')}${log.meta.trialsCompleted}${log.meta.aborted ? ' (' + L3('中止', 'aborted', 'interrompu') + ': ' + log.meta.abortReason + ')' : ''}` +
+    (f ? `\nPSE = ${(f.pse * 100).toFixed(1)}%  (${L3('偏移', 'shift', 'décalage')} α = ${(f.alpha * 100).toFixed(1)}%, ${L3('斜率', 'slope', 'pente')} β = ${f.beta.toFixed(3)}); ${L3('“无法确定”记 0.5', '“unsure” scored 0.5', '« incertain » compté 0,5')}`
+       : '\n' + L3('数据不足，无法拟合', 'Not enough data to fit', 'Pas assez de données pour l’ajustement')) +
+    `\n${L3('无法确定', 'Unsure', 'Incertain')}: ${log.meta.nUnsure ?? 0}` + (log.meta.fitExcludingUnsure ? `; ${L3('剔除后', 'excluding unsure', 'sans les « incertain »')}: PSE = ${(log.meta.fitExcludingUnsure.pse * 100).toFixed(1)}%` : '') +
+    (f && (Math.abs(f.pse) > 0.95 || f.beta < 0.5) ? '\n' + L3('注意：拟合不可靠（PSE 超出测试范围或斜率过平），可能是作答随机或 trial 太少。', 'Warning: unreliable fit (PSE outside the tested range or flat slope); responses may be random or there are too few trials.', 'Attention : ajustement peu fiable (PSE hors de la plage testée ou pente trop faible) ; réponses peut-être aléatoires ou trop peu d’essais.') : '') +
     mtSummaryText();
   const n = await uploadAll();
-  document.getElementById('resultText').textContent += n ? `\n已自动保存 ${n} 个文件到电脑的 data/ 目录。 ${n} files saved automatically to data/ on the computer.` : '\n（未连接 server.py，请点下面按钮下载数据）(server.py not connected: use the buttons below to download the data)';
+  document.getElementById('resultText').textContent += '\n' + (n ? L3(`已自动保存 ${n} 个文件到电脑的 data/ 目录。`, `${n} files saved automatically to data/ on the computer.`, `${n} fichiers enregistrés automatiquement dans data/ sur l’ordinateur.`)
+    : L3('（未连接 server.py，请点下面按钮下载数据）', '(server.py not connected: use the buttons below to download the data)', '(server.py non connecté : utilisez les boutons ci-dessous pour télécharger les données)'));
   window.scrollTo(0, 0);
 }
 
@@ -1212,10 +1239,11 @@ async function finish(hasData) {
   const box = document.getElementById('resultBox'); box.style.display = 'block';
   const fmsList = log.trials.map(t => t.fms === '' ? '–' : t.fms).join(', ');
   document.getElementById('resultText').textContent =
-    `条件 Condition：${COND_CN[log.meta.condition]}\n完成 trial  Trials completed：${log.meta.trialsCompleted}/${P.nTrials}` +
-    `${log.meta.stoppedByRule ? '（达到停止阈值 stop threshold reached）' : ''}${log.meta.aborted ? '（中止 aborted：' + log.meta.abortReason + '）' : ''}\nFMS：${fmsList}\n帧记录 Frame rows：${log.frames.length}`;
+    `${L3('条件：', 'Condition: ', 'Condition : ')}${condName(log.meta.condition)}\n${L3('完成 trial：', 'Trials completed: ', 'Essais terminés : ')}${log.meta.trialsCompleted}/${P.nTrials}` +
+    `${log.meta.stoppedByRule ? ' (' + L3('达到停止阈值', 'stop threshold reached', 'seuil d’arrêt atteint') + ')' : ''}${log.meta.aborted ? ' (' + L3('中止', 'aborted', 'interrompu') + ': ' + log.meta.abortReason + ')' : ''}\nFMS: ${fmsList}\n${L3('帧记录', 'Frame rows', 'Lignes d’images')}: ${log.frames.length}`;
   const n = await uploadAll();
-  document.getElementById('resultText').textContent += n ? `\n已自动保存 ${n} 个文件到电脑的 data/ 目录。 ${n} files saved automatically to data/ on the computer.` : '\n（未连接 server.py，请点下面按钮下载数据）(server.py not connected: use the buttons below to download the data)';
+  document.getElementById('resultText').textContent += '\n' + (n ? L3(`已自动保存 ${n} 个文件到电脑的 data/ 目录。`, `${n} files saved automatically to data/ on the computer.`, `${n} fichiers enregistrés automatiquement dans data/ sur l’ordinateur.`)
+    : L3('（未连接 server.py，请点下面按钮下载数据）', '(server.py not connected: use the buttons below to download the data)', '(server.py non connecté : utilisez les boutons ci-dessous pour télécharger les données)'));
   window.scrollTo(0, 0);
 }
 
@@ -1245,11 +1273,12 @@ const statusEl = document.getElementById('status');
 let xrSupported = false;
 function updateStatus() {
   const c = activeCondition();
-  statusEl.textContent = (xrSupported ? '✓ 支持 WebXR，可以进入 VR。 WebXR supported: ready to enter VR.' :
-      '✗ 当前浏览器不支持 immersive-vr（在 Quest 浏览器中通过 https 或 localhost 打开），可以先用桌面测试。\n✗ This browser does not support immersive-vr (open it in the Quest browser over https or localhost). Desktop test is available.') +
-    `\n适应刺激 Adapter：${P.adapter === 'czuba' ? 'Czuba 2011 复刻  Czuba 2011 replication' : '原论文 dots  Paper dots'}` +
-    `\n本次 session 条件：${COND_SHORT[c][0]}（被试 ${P.pid}，第 ${P.session} 次）\nThis session: ${COND_SHORT[c][1]} (participant ${P.pid}, session ${P.session})` +
-    (c === 'NoAdapt' ? '\n注意：这个条件没有 dots，适应阶段只显示注视十字。想看 dots 请用「预览 dots」。\nNote: this condition has no dots, only the fixation cross. Use "Preview dots" to see the dots.' : '');
+  statusEl.textContent = (xrSupported ? L3('✓ 支持 WebXR，可以进入 VR。', '✓ WebXR supported: ready to enter VR.', '✓ WebXR pris en charge : prêt pour la RV.') :
+      L3('✗ 当前浏览器不支持 immersive-vr（请在 Quest 浏览器中通过 https 或 localhost 打开），可以先用桌面测试。', '✗ This browser does not support immersive-vr (open the page in the Quest browser over https or localhost). The desktop test is available.',
+         '✗ Ce navigateur ne prend pas en charge immersive-vr (ouvrez la page dans le navigateur du Quest en https ou localhost). Le test sur ordinateur reste disponible.')) +
+    `\n${L3('适应刺激：', 'Adapter: ', 'Stimulus d’adaptation : ')}${tr(P.adapter === 'czuba' ? ['Czuba 2011 复刻', 'Czuba 2011 replication', 'Réplication de Czuba 2011'] : ['原论文 dots', 'Paper dots', 'Points de l’article'])}` +
+    `\n${L3(`本次 session 条件：${condName(c)}（被试 ${P.pid}，第 ${P.session} 次）`, `This session: ${condName(c)} (participant ${P.pid}, session ${P.session})`, `Cette session : ${condName(c)} (participant ${P.pid}, session ${P.session})`)}` +
+    (c === 'NoAdapt' ? '\n' + L3('注意：这个条件没有 dots，适应阶段只显示注视十字。想看 dots 请用「预览 dots」。', 'Note: this condition has no dots, only the fixation cross. Use “Preview dots” to see the dots.', 'Remarque : cette condition n’a pas de points, seulement la croix de fixation. Utilisez « Aperçu des points » pour voir les points.') : '');
 }
 async function prepare() { saveParams(); buildWorld(); buildDots(); czBuild(); }
 
@@ -1270,16 +1299,60 @@ async function enterDesktop(fn) {
   fn();
 }
 
-document.getElementById('btnVR').onclick = () => enterVR(runSession).catch(e => { statusEl.textContent = '进入 VR 失败 Failed to enter VR：' + e.message; });
+document.getElementById('btnVR').onclick = () => enterVR(runSession).catch(e => { statusEl.textContent = L3('进入 VR 失败：', 'Failed to enter VR: ', 'Impossible d’entrer en RV : ') + e.message; });
 document.getElementById('btnDesk').onclick = () => enterDesktop(runSession);
-document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(runPreview) : enterDesktop(runPreview)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
-document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
-document.getElementById('btnMae').onclick = () => (initAudio(), 0) || (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = '失败 Failed：' + e.message; });
+document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(runPreview) : enterDesktop(runPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
+document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
+document.getElementById('btnMae').onclick = () => (initAudio(), 0) || (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 document.getElementById('btnReset').onclick = () => { P = { ...DEFAULTS }; saveParams(); buildForm(); updateStatus(); };
 
-buildForm(); buildSSQ('ssqPre'); buildSSQ('ssqPost'); setSSQLang(ssqLang);
-document.querySelectorAll('#ssqLang button').forEach(b => b.onclick = () => setSSQLang(b.dataset.lang));
-document.getElementById('ver').textContent = '版本 Version v' + VERSION;
+// ------------------------------------------------------------------ 整页语言切换（中文 / English / Français）
+const UI = {
+  pageTitle: ['短时 Pre-adaptation 晕动实验', 'Short pre-adaptation VIMS experiment', 'Expérience courte de pré-adaptation au cybermalaise'],
+  h1: ['短时 Pre-adaptation 晕动实验', 'Short pre-adaptation experiment', 'Expérience courte de pré-adaptation'],
+  subtitle: ['视觉诱发晕动症（VIMS）', 'Visually induced motion sickness (VIMS)', 'Cybermalaise induit visuellement (VIMS)'],
+  intro: ['每个 trial：黑屏 → 3 s 适应刺激（dots / 注视点）→ 5 s 致晕飞行 → FMS 打分。一次 session 只跑一个条件。',
+          'Each trial: blank → 3-s adaptation (dots / fixation) → 5-s nauseogenic flight → FMS rating. One condition per session.',
+          'Chaque essai : écran noir → adaptation de 3 s (points / fixation) → vol nauséogène de 5 s → évaluation FMS. Une condition par session.'],
+  btnVR: ['进入 VR 开始实验', 'Enter VR and start', 'Entrer en RV et commencer'],
+  btnDesk: ['桌面测试（不戴头显）', 'Desktop test (no headset)', 'Test sur ordinateur (sans casque)'],
+  btnDots: ['预览 dots', 'Preview dots', 'Aperçu des points'],
+  btnMae: ['后效测试', 'MAE test', 'Test de l’effet consécutif'],
+  btnPreview: ['只预览 5 s 飞行', 'Preview the 5-s flight', 'Aperçu du vol de 5 s'],
+  btnReset: ['恢复默认参数', 'Reset to defaults', 'Paramètres par défaut'],
+  results: ['本次结果', 'Session results', 'Résultats de la session'],
+  dlTrials: ['下载 trials.csv', 'Download trials.csv', 'Télécharger trials.csv'],
+  dlFrames: ['下载 frames.csv', 'Download frames.csv', 'Télécharger frames.csv'],
+  dlEvents: ['下载 events.csv', 'Download events.csv', 'Télécharger events.csv'],
+  dlMaeTest: ['下载后效测试数据', 'Download MAE test data', 'Télécharger les données du test'],
+  dlMaeSummary: ['下载后效汇总', 'Download MAE summary', 'Télécharger le résumé du test'],
+  dlMeta: ['下载 session.json', 'Download session.json', 'Télécharger session.json'],
+  ssqScoring: ['计分：Kennedy et al. (1993)。', 'Scoring: Kennedy et al. (1993).', 'Cotation : Kennedy et al. (1993).'],
+  downloads: ['数据下载', 'Downloads', 'Téléchargements'],
+  dlIntro: ['随时可下载。SSQ 文件含前测、后测每题原始分和 N/O/D/TS 计分；参数文件含当前全部实验参数。',
+            'Available at any time. The SSQ file contains raw item scores and N/O/D/TS for pre and post; the parameter file contains all current settings.',
+            'Disponible à tout moment. Le fichier SSQ contient les scores bruts par item et N/O/D/TS avant et après ; le fichier de paramètres contient tous les réglages actuels.'],
+  dlSSQ: ['下载 SSQ 数据 (.csv)', 'Download SSQ data (.csv)', 'Télécharger les données SSQ (.csv)'],
+  dlParams: ['下载参数设置 (.csv)', 'Download parameters (.csv)', 'Télécharger les paramètres (.csv)'],
+  dlParamsJson: ['下载参数设置 (.json)', 'Download parameters (.json)', 'Télécharger les paramètres (.json)'],
+  dlAll: ['下载全部（SSQ + 参数 + 实验数据，.json）', 'Download everything (SSQ + parameters + data, .json)', 'Tout télécharger (SSQ + paramètres + données, .json)'],
+  version: ['版本', 'Version', 'Version'],
+  offline: ['已缓存，可离线', 'Offline ready', 'Disponible hors ligne'],
+};
+let offlineReady = false;
+function setVersionPill() { document.getElementById('ver').textContent = `${tr(UI.version)} v${VERSION}` + (offlineReady ? ' · ' + tr(UI.offline) : ''); }
+function applyLang(l) {
+  if (LANGS.includes(l)) lang = l;
+  try { localStorage.setItem('preadapt_lang', lang); } catch {}
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+  document.title = tr(UI.pageTitle);
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = tr(UI[el.dataset.i18n]); });
+  document.querySelectorAll('#langSwitch button').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang ? 'true' : 'false'));
+  buildForm(); setSSQLang(lang); updateStatus(); setVersionPill();
+}
+buildSSQ('ssqPre'); buildSSQ('ssqPost');
+document.querySelectorAll('#langSwitch button').forEach(b => b.onclick = () => applyLang(b.dataset.lang));
+applyLang(lang);
 (async () => {
   try { xrSupported = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')); } catch { xrSupported = false; }
   document.getElementById('btnVR').disabled = !xrSupported;
@@ -1288,7 +1361,7 @@ document.getElementById('ver').textContent = '版本 Version v' + VERSION;
 // 离线缓存：https 或 localhost 下注册 service worker，第一次联网打开后即可离线使用
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('./sw.js').then(() => {
-    const el = document.getElementById('ver'); if (el) el.textContent += ' · 已缓存，可离线 Offline ready';
+    offlineReady = true; setVersionPill();
   }).catch(() => {});
 }
 window.__preadapt = { P, log, state, flight, dots, input, cz, logisticFit }; // 调试用

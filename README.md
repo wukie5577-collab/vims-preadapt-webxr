@@ -1,5 +1,7 @@
 # 短时 Pre-adaptation 晕动实验（WebXR，Quest 3 浏览器直接运行）
 
+界面右上角可切换 English / 中文 / Français，整页（参数、按钮、说明、VR 面板提示、SSQ）都随之切换，语言选择会被记住。数据文件的列名始终是英文。
+
 界面、按钮、VR 内提示和问卷均为中英文对照。The interface, buttons, in-VR prompts and questionnaire are bilingual (Chinese / English).
 
 ## 文件
