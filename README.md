@@ -32,7 +32,7 @@ WebXR 只能在 https 或 localhost 下使用，所以用 adb 端口转发最简
 ## 一次 session 的流程
 1. 实验者在网页上填被试 ID、第几次 session，手动选择本次实验条件（顺序平衡请自行安排），被试填 SSQ 前测。
 2. 进入 VR → 被试扣扳机开始。
-3. 每个 trial（默认 12 个）：黑屏 0.5 s → 适应刺激 3 s → 致晕飞行 5 s → 黑屏 0.2 s → FMS 打分（摇杆左右，扳机确认）→ ITI 1 s。
+3. 每个 trial（默认 5 个）：黑屏 0.5 s → 适应刺激 5 s → 致晕飞行 5 s → 黑屏 0.2 s → FMS 打分（摇杆左右，扳机确认）→ ITI 1 s。
 4. FMS ≥ 停止阈值（默认 15）、被试按 B/Y 键或实验者按 Esc 即结束。
 5. 摘下头显后填 SSQ 后测，点「下载 session.json」（会写入后测分数，接了 server.py 也会自动保存）。
 
@@ -44,7 +44,7 @@ WebXR 只能在 https 或 localhost 下使用，所以用 adb 端口转发最简
 | Approaching | 靠近 dots |
 | Receding | 远离 dots |
 
-条件每次 session 手动选择。默认 12 个 trial（12 × 5 s = 60 s，与论文每次 60 s 飞行一致）。
+条件每次 session 手动选择。默认 5 个 trial（5 × 5 s = 25 s 飞行；论文为 60 s，即 12 个）。
 
 ## 致晕飞行（全部可在网页上调）
 - 窄隧道（半径 3 m）+ 高对比棋盘格纹理 + 彩色光环 + 漂浮方块，光流很强

@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.8.0';
+const VERSION = '2.8.1';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -28,7 +28,7 @@ const SCHEMA = [
   ['adapter', ['适应刺激类型', 'Adapter type', 'Type de stimulus d’adaptation'], 'paper',
     ['paper:原论文 dots|Paper dots|Points de l’article', 'czuba:Czuba 2011 复刻|Czuba 2011 replication|Réplication de Czuba 2011'],
     ['Czuba：双眼分视立体镜，只有视差变化', 'Czuba: dichoptic stereogram, disparity change only', 'Czuba : stéréogramme dichoptique, variation de disparité uniquement'], G1],
-  ['nTrials', ['Trial 数', 'Number of trials', 'Nombre d’essais'], 12, 'int', ['12 × 5 s = 60 s，与论文飞行时长一致', '12 × 5 s = 60 s, matches the 60-s flight in the paper', '12 × 5 s = 60 s, comme le vol de 60 s de l’article'], G1],
+  ['nTrials', ['Trial 数', 'Number of trials', 'Nombre d’essais'], 5, 'int', ['5 × 5 s = 25 s 飞行（论文为 60 s，即 12 个）', '5 × 5 s = 25 s of flight (the paper used 60 s, i.e. 12)', '5 × 5 s = 25 s de vol (l’article : 60 s, soit 12)'], G1],
   ['stopFms', ['停止阈值 FMS ≥', 'Stop threshold FMS ≥', 'Seuil d’arrêt FMS ≥'], 15, 'int', ['达到即结束 session', 'Session ends when reached', 'La session s’arrête une fois atteint'], G1],
   ['maeProbes', ['MAE 检验 trial 数', 'MAE probe trials', 'Essais de sondage de l’effet consécutif'], 0, 'int', ['主 trial 后；0 = 不做', 'After the main trials; 0 = none', 'Après les essais principaux ; 0 = aucun'], G1],
 
