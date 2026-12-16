@@ -17,7 +17,7 @@ const G3 = ['Dots（论文参数）', 'Dots (paper parameters)', 'Points (param�
 const G4 = ['致晕飞行', 'Nauseogenic flight', 'Vol nauséogène'];
 const G5 = ['场景', 'Scene', 'Scène'];
 const G6 = ['Czuba 模式（Czuba et al., 2011）', 'Czuba mode (Czuba et al., 2011)', 'Mode Czuba (Czuba et al., 2011)'];
-const G7 = ['后效测试（motion nulling）', 'MAE test (motion nulling)', 'Test de l’effet consécutif (annulation du mouvement)'];
+const G7 = ['后效测试（MAE）', 'MAE test', 'Test de l’effet consécutif'];
 const SCHEMA = [
   ['pid', ['被试 ID', 'Participant ID', 'ID du participant'], 'P01', 'text', '', G1],
   ['session', ['第几次 session', 'Session no.', 'N° de session'], 1, 'int', ['从 1 开始', 'Starts at 1', 'Commence à 1'], G1],
