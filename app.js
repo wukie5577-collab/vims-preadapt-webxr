@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.7.0';
+const VERSION = '2.7.1';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -116,7 +116,7 @@ const SCHEMA = [
   ['mtCoh', ['精细版：一致性水平 (%)', 'Advanced: coherence levels (%)', 'Avancé : niveaux de cohérence (%)'], '5,20,50,80,95', 'text', ['靠近和远离各一组', 'Each used toward and away', 'Chacun en rapprochement et en éloignement'], G7],
   ['mtReps', ['精细版：每个水平重复次数', 'Advanced: repetitions per level', 'Avancé : répétitions par niveau'], 8, 'int', ['Czuba 用 12–24', 'Czuba used 12–24', 'Czuba : 12–24'], G7],
   ['mtUnsure', ['精细版：允许“无法确定”', 'Advanced: allow “unsure”', 'Avancé : autoriser « incertain »'], true, 'bool', ['简单版总是二选一。拟合时记 0.5；不勾选 = Czuba 的二选一', 'Scored 0.5; unchecked = Czuba’s 2AFC', 'Compté 0,5 ; décoché = choix forcé de Czuba'], G7],
-  ['mtPractice', ['练习 trial 数', 'Practice trials', 'Essais d’entraînement'], 4, 'int', ['95% 一致性、有反馈、不计入数据', '95% coherence, with feedback, not analysed', 'Cohérence 95 %, avec rétroaction, non analysés'], G7],
+  ['mtPractice', ['练习 trial 数', 'Practice trials', 'Essais d’entraînement'], 0, 'int', ['95% 一致性、有反馈、不计入数据', '95% coherence, with feedback, not analysed', 'Cohérence 95 %, avec rétroaction, non analysés'], G7],
   ['mtBreak', ['每隔多少 trial 休息', 'Break every N trials', 'Pause tous les N essais'], 20, 'int', ['休息后重新做初始适应；0 = 不休息', 'Initial adaptation repeated after a break; 0 = no breaks', 'Adaptation initiale refaite après la pause ; 0 = pas de pause'], G7],
   ['mtBeep', ['测试开始提示音', 'Beep at test onset', 'Bip au début du test'], true, 'bool', '', G7],
   ['mtLabels', ['显示阶段文字', 'Show phase labels', 'Afficher le nom des phases'], true, 'bool', ['在点区域上方', 'Above the dot field', 'Au-dessus du champ de points'], G7],
