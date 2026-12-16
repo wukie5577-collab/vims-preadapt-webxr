@@ -22,7 +22,7 @@ canvas{display:none}
 </head>
 <body>
 <main>
-<h1>WebXR 诊断页 <small style="color:#9aa1ad">xr-test v1.1</small></h1>
+<h1>WebXR 诊断页 <small style="color:#9aa1ad">xr-test v1.2</small></h1>
 <p class="sub">用来判断「头显黑屏」是浏览器 / SteamVR 的问题，还是实验程序的问题。先试 <b>测试 A</b>（最简单，只把画面涂成颜色），再试 <b>测试 B</b>（three.js 立方体，和实验用同一个库）。</p>
 
 <div class="card">
@@ -134,10 +134,10 @@ async function begin(name, init) {
   frames = 0; poseFrames = 0; firstFrameT = 0;
   try {
     session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
-  } catch (e) { log('requestSession 失败: ' + e.name + ': ' + e.message, 'err'); session = null; return; }
+  } catch (e) { log('requestSession 失败: ' + e.name + ': ' + e.message, 'err'); return; }
   log('会话已创建 ✓  ' + sessionInfo(session), 'ok');
   session.addEventListener('end', () => { log('会话结束（end 事件）。共提交 ' + frames + ' 帧', frames ? '' : 'err'); session = null; $('btnEnd').disabled = true; clearInterval(liveTimer); });
-  session.addEventListener('visibilitychange', () => log('visibilityState → ' + session?.visibilityState, 'warn'));
+  session.addEventListener('visibilitychange', e => log('visibilityState → ' + e.session.visibilityState, 'warn'));
   session.addEventListener('inputsourceschange', e => { for (const s of e.added) log('手柄连接: ' + s.handedness + ' [' + s.profiles.join(', ') + ']', 'ok'); for (const s of e.removed) log('手柄断开: ' + s.handedness); });
   $('btnEnd').disabled = false;
   startLive();
