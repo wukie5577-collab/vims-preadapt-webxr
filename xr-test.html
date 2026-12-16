@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache">
+<title>WebXR 诊断 / WebXR diagnostic</title>
+<link rel="icon" href="data:,">
+<style>
+body{margin:0;background:#0f1115;color:#e8eaee;font:15px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:980px;margin:0 auto;padding:18px 16px 60px}
+h1{font-size:22px;margin:0 0 4px} .sub{color:#9aa1ad;margin:0 0 14px}
+.card{background:#181b22;border:1px solid #2a2f3a;border-radius:10px;padding:12px 14px;margin:12px 0}
+button{background:#4fb3e8;color:#04121c;border:0;border-radius:8px;padding:11px 16px;font:600 15px system-ui,sans-serif;cursor:pointer;margin:4px 6px 4px 0}
+button.sec{background:#2a2f3a;color:#e8eaee} button:disabled{opacity:.4}
+label{margin-right:16px;white-space:nowrap} select{background:#0c0e12;color:#e8eaee;border:1px solid #2a2f3a;border-radius:6px;padding:5px}
+#info,#live{white-space:pre-wrap;font:13px/1.45 ui-monospace,Consolas,monospace;background:#0c0e12;border-radius:8px;padding:10px;margin:0}
+#log{white-space:pre-wrap;font:12.5px/1.4 ui-monospace,Consolas,monospace;background:#0c0e12;border-radius:8px;padding:10px;max-height:420px;overflow:auto;margin:0}
+.err{color:#ff8a8a} .ok{color:#8be38b} .warn{color:#ffc46b}
+canvas{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>WebXR 诊断页 <small style="color:#9aa1ad">xr-test v1.0</small></h1>
+<p class="sub">用来判断「头显黑屏」是浏览器 / SteamVR 的问题，还是实验程序的问题。先试 <b>测试 A</b>（最简单，只把画面涂成颜色），再试 <b>测试 B</b>（three.js 立方体，和实验用同一个库）。</p>
+
+<div class="card">
+  <button id="btnRecheck" class="sec">重新检测 WebXR</button>
+  <button id="btnA">测试 A：纯色画面（不用 three.js）</button>
+  <button id="btnB">测试 B：three.js 立方体</button>
+  <button id="btnEnd" class="sec" disabled>退出 VR</button>
+  <div style="margin-top:8px">
+    <label>抗锯齿 antialias <select id="optAA"><option value="0">关</option><option value="1">开</option></select></label>
+    <label>分辨率 framebufferScale <select id="optScale"><option>1</option><option>0.5</option><option>0.75</option></select></label>
+    <label>参考空间 <select id="optRef"><option>local</option><option>local-floor</option><option>viewer</option></select></label>
+  </div>
+</div>
+
+<div class="card"><b>环境信息</b><pre id="info">检测中…</pre></div>
+<div class="card"><b>VR 运行状态（实时）</b><pre id="live">尚未进入 VR</pre></div>
+<div class="card"><b>日志</b> <button class="sec" id="btnCopy">复制日志</button> <button class="sec" id="btnClear">清空</button><pre id="log"></pre></div>
+<p class="sub">日志也保存在本机浏览器里：如果浏览器崩溃，重新打开本页仍能看到上一次的日志（标记为「上次」）。</p>
+</main>
+<canvas id="c"></canvas>
+
+<script type="module">
+import * as THREE from './lib/three.module.js';
+
+const $ = id => document.getElementById(id);
+const LOGKEY = 'xrtest_log';
+const lines = [];
+function log(msg, cls = '') {
+  const t = new Date().toISOString().slice(11, 23);
+  const s = `[${t}] ${msg}`;
+  lines.push({ s, cls });
+  const div = document.createElement('div'); div.textContent = s; if (cls) div.className = cls;
+  $('log').appendChild(div); $('log').scrollTop = 1e9;
+  try { localStorage.setItem(LOGKEY, JSON.stringify(lines.slice(-300))); } catch {}
+}
+try {
+  const prev = JSON.parse(localStorage.getItem(LOGKEY) || '[]');
+  if (prev.length) { const d = document.createElement('div'); d.className = 'warn'; d.textContent = '—— 上次的日志 ——'; $('log').appendChild(d);
+    for (const p of prev) { const e = document.createElement('div'); e.textContent = '上次 ' + p.s; e.className = p.cls; e.style.opacity = .6; $('log').appendChild(e); }
+    const d2 = document.createElement('div'); d2.className = 'warn'; d2.textContent = '—— 本次 ——'; $('log').appendChild(d2); }
+} catch {}
+window.addEventListener('error', e => log('JS 错误: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno, 'err'));
+window.addEventListener('unhandledrejection', e => log('未处理的 Promise 错误: ' + (e.reason?.message || e.reason), 'err'));
+$('btnCopy').onclick = () => navigator.clipboard.writeText($('info').textContent + '\n\n' + lines.map(l => l.s).join('\n')).then(() => log('已复制到剪贴板', 'ok'));
+$('btnClear').onclick = () => { lines.length = 0; $('log').textContent = ''; try { localStorage.removeItem(LOGKEY); } catch {} };
+
+// ---------------------------------------------------------------- 环境信息
+function gpuName() {
+  try {
+    const c = document.createElement('canvas'); const gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (!gl) return '（无法创建 WebGL 上下文！）';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  } catch (e) { return '错误: ' + e.message; }
+}
+let supported = false;
+async function recheck() {
+  let s = '';
+  s += `浏览器: ${navigator.userAgent}\n`;
+  s += `页面地址: ${location.href}  (安全上下文 isSecureContext=${window.isSecureContext})\n`;
+  s += `WebGL 显卡: ${gpuName()}\n`;
+  s += `navigator.xr 存在: ${!!navigator.xr}\n`;
+  if (navigator.xr) {
+    for (const mode of ['immersive-vr', 'inline']) {
+      try { s += `isSessionSupported('${mode}'): ${await navigator.xr.isSessionSupported(mode)}\n`; }
+      catch (e) { s += `isSessionSupported('${mode}') 出错: ${e.message}\n`; }
+    }
+    try { supported = await navigator.xr.isSessionSupported('immersive-vr'); } catch { supported = false; }
+  }
+  $('info').textContent = s;
+  log('检测: immersive-vr ' + (supported ? '支持' : '不支持'), supported ? 'ok' : 'err');
+}
+$('btnRecheck').onclick = recheck;
+navigator.xr?.addEventListener('devicechange', () => { log('devicechange 事件（头显连接状态变化），重新检测'); recheck(); });
+recheck();
+
+// ---------------------------------------------------------------- 通用
+let session = null, frames = 0, firstFrameT = 0, lastFrameT = 0, mode = '', liveTimer = 0, poseFrames = 0, inputsTxt = '';
+function opts() { return { aa: $('optAA').value === '1', scale: +$('optScale').value, ref: $('optRef').value }; }
+function sessionInfo(s) {
+  return `frameRate=${s.frameRate ?? 'n/a'}  supportedFrameRates=${s.supportedFrameRates ? Array.from(s.supportedFrameRates).join('/') : 'n/a'}  ` +
+    `environmentBlendMode=${s.environmentBlendMode}  visibilityState=${s.visibilityState}  enabledFeatures=${s.enabledFeatures ? Array.from(s.enabledFeatures).join(',') : 'n/a'}`;
+}
+function readInputs(s) {
+  const out = [];
+  for (const src of s.inputSources) {
+    const gp = src.gamepad;
+    out.push(`${src.handedness} [${src.profiles.join(', ')}] ` + (gp ? `buttons=${gp.buttons.map((b, i) => b.pressed ? i + '●' : b.touched ? i + '○' : '').filter(Boolean).join(' ') || '-'} axes=${Array.from(gp.axes, a => a.toFixed(2)).join(',')}` : '(no gamepad)'));
+  }
+  return out.join('\n') || '（没有手柄）';
+}
+function startLive() {
+  clearInterval(liveTimer);
+  liveTimer = setInterval(() => {
+    if (!session) return;
+    const dur = (lastFrameT - firstFrameT) / 1000;
+    $('live').textContent = `模式: ${mode}\n已提交帧数: ${frames}  其中有头部位姿: ${poseFrames}  ` + (frames > 1 && dur > 0 ? `实测帧率≈${((frames - 1) / dur).toFixed(1)} Hz` : '') +
+      `\n${sessionInfo(session)}\n手柄:\n${inputsTxt}` +
+      (frames === 0 ? '\n⚠ 还没有收到任何 XR 帧（requestAnimationFrame 回调没有被调用）→ 浏览器 / SteamVR 层面的问题' : '') +
+      (frames > 0 && poseFrames === 0 ? '\n⚠ 收到了帧，但没有头部位姿（getViewerPose 返回 null）→ 跟踪 / 参考空间问题，可改「参考空间」再试' : '');
+  }, 250);
+}
+async function begin(name, init) {
+  if (!navigator.xr) { log('navigator.xr 不存在：浏览器没有开启 WebXR', 'err'); return; }
+  const o = opts();
+  mode = `${name} | antialias=${o.aa} scale=${o.scale} ref=${o.ref}`;
+  log('请求 immersive-vr 会话… ' + mode);
+  frames = 0; poseFrames = 0; firstFrameT = 0;
+  try {
+    session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+  } catch (e) { log('requestSession 失败: ' + e.name + ': ' + e.message, 'err'); session = null; return; }
+  log('会话已创建 ✓  ' + sessionInfo(session), 'ok');
+  session.addEventListener('end', () => { log('会话结束（end 事件）。共提交 ' + frames + ' 帧', frames ? '' : 'err'); session = null; $('btnEnd').disabled = true; clearInterval(liveTimer); });
+  session.addEventListener('visibilitychange', () => log('visibilityState → ' + session?.visibilityState, 'warn'));
+  session.addEventListener('inputsourceschange', e => { for (const s of e.added) log('手柄连接: ' + s.handedness + ' [' + s.profiles.join(', ') + ']', 'ok'); for (const s of e.removed) log('手柄断开: ' + s.handedness); });
+  $('btnEnd').disabled = false;
+  startLive();
+  try { await init(session, o); } catch (e) { log('初始化失败: ' + e.name + ': ' + e.message, 'err'); try { await session.end(); } catch {} }
+  setTimeout(() => { if (session && frames === 0) log('5 秒内没有任何 XR 帧 → 问题在浏览器 / SteamVR，不在实验程序', 'err'); }, 5000);
+}
+async function refSpace(s, want) {
+  for (const t of [want, 'local', 'viewer']) {
+    try { const r = await s.requestReferenceSpace(t); if (t !== want) log(`参考空间 ${want} 不可用，改用 ${t}`, 'warn'); else log('参考空间: ' + t, 'ok'); return r; }
+    catch (e) { log(`requestReferenceSpace('${t}') 失败: ${e.message}`, 'warn'); }
+  }
+  throw new Error('没有可用的参考空间');
+}
+$('btnEnd').onclick = () => session?.end();
+
+// ---------------------------------------------------------------- 测试 A：纯 WebGL，只清屏（每秒换颜色，左右眼不同亮度）
+$('btnA').onclick = () => begin('A 纯色', async (s, o) => {
+  const canvas = document.createElement('canvas');
+  const gl = canvas.getContext('webgl2', { xrCompatible: true, antialias: o.aa, alpha: false }) || canvas.getContext('webgl', { xrCompatible: true, antialias: o.aa, alpha: false });
+  if (!gl) throw new Error('无法创建 WebGL 上下文');
+  log('WebGL 上下文 ✓ (' + (gl instanceof WebGL2RenderingContext ? 'webgl2' : 'webgl1') + ')');
+  const layer = new XRWebGLLayer(s, gl, { antialias: o.aa, framebufferScaleFactor: o.scale });
+  await s.updateRenderState({ baseLayer: layer });
+  log(`XRWebGLLayer ✓ 帧缓冲 ${layer.framebufferWidth}×${layer.framebufferHeight}`, 'ok');
+  const ref = await refSpace(s, o.ref);
+  const cols = [[0.8, 0.1, 0.1], [0.1, 0.7, 0.1], [0.1, 0.2, 0.9], [0.8, 0.7, 0.1]];
+  const onFrame = (t, frame) => {
+    s.requestAnimationFrame(onFrame);
+    if (!frames) { firstFrameT = t; log('收到第一帧 XR 画面 ✓', 'ok'); }
+    frames++; lastFrameT = t;
+    const pose = frame.getViewerPose(ref);
+    if (frames % 30 === 0) inputsTxt = readInputs(s);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+    const c = cols[Math.floor(t / 1000) % 4];
+    gl.disable(gl.SCISSOR_TEST); gl.clearColor(c[0], c[1], c[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (!pose) return;
+    poseFrames++;
+    gl.enable(gl.SCISSOR_TEST);
+    pose.views.forEach((v, i) => {
+      const vp = layer.getViewport(v);
+      // 每只眼中间画一个白色（左眼）/ 黑色（右眼）方块，确认两眼都有画面
+      const w = vp.width / 5, h = vp.height / 5;
+      gl.scissor(vp.x + vp.width / 2 - w / 2, vp.y + vp.height / 2 - h / 2, w, h);
+      gl.clearColor(i === 0 ? 1 : 0, i === 0 ? 1 : 0, i === 0 ? 1 : 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    });
+    gl.disable(gl.SCISSOR_TEST);
+  };
+  s.requestAnimationFrame(onFrame);
+});
+
+// ---------------------------------------------------------------- 测试 B：three.js（和实验同一版本 r160）
+let renderer = null;
+$('btnB').onclick = () => begin('B three.js', async (s, o) => {
+  if (renderer) { renderer.setAnimationLoop(null); renderer.dispose(); }
+  const canvas = $('c');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: o.aa });
+  renderer.xr.enabled = true;
+  renderer.xr.setFramebufferScaleFactor(o.scale);
+  renderer.xr.setReferenceSpaceType(o.ref);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x203040);
+  const camera = new THREE.PerspectiveCamera(80, 1, 0.05, 100);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 2));
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshStandardMaterial({ color: 0xff6633 }));
+  cube.position.set(0, 1.4, -1.5); scene.add(cube);
+  const cube2 = cube.clone(); cube2.position.set(0, 0, -1.5); scene.add(cube2); // 站立 / 坐姿两种高度都能看到
+  const grid = new THREE.GridHelper(20, 40, 0x88ccff, 0x446688); scene.add(grid);
+  // 文字面板：显示帧数和手柄状态（在头显里也能看到）
+  const tc = document.createElement('canvas'); tc.width = 1024; tc.height = 512; const tx = tc.getContext('2d');
+  const tex = new THREE.CanvasTexture(tc);
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshBasicMaterial({ map: tex }));
+  scene.add(panel);
+  await renderer.xr.setSession(s);
+  log('three.js renderer.xr.setSession ✓', 'ok');
+  const gl = renderer.getContext();
+  const bl = s.renderState.baseLayer; if (bl) log(`帧缓冲 ${bl.framebufferWidth}×${bl.framebufferHeight}`);
+  else if (s.renderState.layers?.length) log('使用 XRProjectionLayer（WebXR Layers）');
+  log('WebGL: ' + (gl instanceof WebGL2RenderingContext ? 'webgl2' : 'webgl1'));
+  let lastTxt = 0;
+  renderer.setAnimationLoop((t, frame) => {
+    if (!frame) return;
+    if (!frames) { firstFrameT = t; log('收到第一帧 XR 画面 ✓', 'ok'); }
+    frames++; lastFrameT = t;
+    if (renderer.xr.getCamera().cameras.length) poseFrames++;
+    cube.rotation.set(t / 1300, t / 900, 0); cube2.rotation.copy(cube.rotation);
+    if (t - lastTxt > 200) {
+      lastTxt = t; inputsTxt = readInputs(s);
+      tx.fillStyle = '#102030'; tx.fillRect(0, 0, 1024, 512); tx.fillStyle = '#fff'; tx.font = '40px sans-serif';
+      tx.fillText('WebXR 诊断 · 能看到这块面板 = 显示正常', 30, 60);
+      tx.font = '32px monospace';
+      tx.fillText(`frames ${frames}  ~${frames > 1 ? ((frames - 1) / ((t - firstFrameT) / 1000)).toFixed(0) : '-'} Hz`, 30, 120);
+      inputsTxt.split('\n').forEach((l, i) => tx.fillText(l.slice(0, 60), 30, 180 + i * 46));
+      tex.needsUpdate = true;
+    }
+    // 面板跟在头前方 1.5 m 略偏下
+    const xrCam = renderer.xr.getCamera();
+    const p = new THREE.Vector3(), q = new THREE.Quaternion(); xrCam.getWorldPosition(p); xrCam.getWorldQuaternion(q);
+    const yaw = new THREE.Euler().setFromQuaternion(q, 'YXZ').y;
+    panel.position.set(p.x - Math.sin(yaw) * 1.5, p.y - 0.25, p.z - Math.cos(yaw) * 1.5); panel.rotation.set(0, yaw, 0);
+    renderer.render(scene, camera);
+  });
+});
+</script>
+</body>
+</html>

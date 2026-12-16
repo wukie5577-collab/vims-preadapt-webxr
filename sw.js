@@ -1,7 +1,7 @@
 // 离线缓存 Offline cache (service worker). 版本号变了就会换新缓存。
-const VERSION = '2.5.0';
+const VERSION = '2.6.0';
 const CACHE = 'preadapt-' + VERSION;
-const ASSETS = ['./', './index.html', './app.js', './lib/three.module.js', './README.md'];
+const ASSETS = ['./', './index.html', './app.js', './lib/three.module.js', './README.md', './xr-test.html'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

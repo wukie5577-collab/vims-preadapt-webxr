@@ -19,6 +19,13 @@ WebXR 只能在 https 或 localhost 下使用，所以用 adb 端口转发最简
 
 不想接线：把整个文件夹上传到任意 https 静态托管（GitHub Pages 公开仓库、Netlify Drop 等），在 Quest 浏览器打开网址即可。此时数据不会自动上传，结束后在页面上点「下载」按钮，文件保存在 Quest 的 Download 文件夹（可用 USB 拷出）。
 
+## 在 PC 头显上运行（HTC Vive Pro 2 + SteamVR，v2.6）
+1. 先启动 SteamVR，确认头显和手柄都是绿色；SteamVR 设置 → OpenXR → 设为当前 OpenXR 运行时。
+2. 在 Chrome 或 Edge 打开页面（GitHub Pages 网址，或 `python server.py` 后的 `http://localhost:8000`）。
+3. 如果头显黑屏：先打开 `xr-test.html`（主页按钮旁边的「WebXR 诊断」链接）做测试 A / B，判断是浏览器 / SteamVR 的问题还是实验程序的问题。
+4. Vive 手柄：扳机 = 确认；**按下**触摸板左 / 右 = 调整 FMS / 作答，按下触摸板下半部分 = 「下」；握住握把 1 秒 = 被试要求停止（代替 Quest 的 B 键）。
+5. 「每 3 帧画一次 dots」以 90 Hz 为前提（= 30 Hz）。SteamVR 里请把 Vive Pro 2 的刷新率设为 90 Hz；实测帧率记录在 session.json（measuredFps）和 events.csv（measured_fps）。
+
 ## 离线使用 Offline
 用 https（GitHub Pages）或 localhost 打开一次后，页面、程序和 three.js 都会缓存在 Quest 浏览器里（service worker），之后断网也能打开、刷新和进入 VR。标题旁显示“已缓存，可离线”即表示缓存完成。更新版本后需要联网刷新一次（可能要刷新两次）才会换成新版。离线时数据请用页面上的下载按钮保存。
 

@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.5.0';
+const VERSION = '2.6.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -626,16 +626,27 @@ window.addEventListener('keydown', e => {
 function pollXRInput(dt) {
   const session = renderer.xr.getSession();
   let x = 0, yv = 0, trig = false, bBtn = false;
+  let grip = false;
   if (session) for (const src of session.inputSources) {
     const gp = src.gamepad; if (!gp) continue;
-    const ax = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
-    const ay = gp.axes.length >= 4 ? gp.axes[3] : (gp.axes[1] || 0);
-    if (Math.abs(ax) > Math.abs(x)) x = ax;
-    if (Math.abs(ay) > Math.abs(yv)) yv = ay;
+    // xr-standard：axes[0..1] = 触摸板（HTC Vive 手柄），axes[2..3] = 摇杆（Quest / Index）。
+    // Vive 手柄没有摇杆，[2..3] 恒为 0，所以两组都读，取偏移更大的一组（「下」= 按触摸板下半部分）。
+    // Vive 触摸板手指一碰就有坐标，为避免误触，只有「按下」触摸板（buttons[2]）时才算方向输入。
+    const isVive = src.profiles.some(p => p.includes('vive') || p.includes('touchpad'));
+    const pairs = [[gp.axes[2] || 0, gp.axes[3] || 0]];            // 摇杆
+    if (!isVive || gp.buttons[2]?.pressed) pairs.push([gp.axes[0] || 0, gp.axes[1] || 0]); // 触摸板
+    for (const [ax, ay] of pairs) {
+      if (Math.abs(ax) > Math.abs(x)) x = ax;
+      if (Math.abs(ay) > Math.abs(yv)) yv = ay;
+    }
     if (gp.buttons[0]?.pressed) trig = true;                      // 扳机
     if (gp.buttons[4]?.pressed) trig = true;                      // A / X 也可确认
     if (gp.buttons[5]?.pressed) bBtn = true;                      // B / Y = 被试要求停止
+    if (isVive && gp.buttons[1]?.pressed) grip = true;            // Vive 握把：Vive 没有 B 键，握住握把 1 秒 = 要求停止
   }
+  input.gripT = grip ? (input.gripT || 0) + dt : 0;
+  if (input.gripT > 1 && !input.prev.gripStop) { bBtn = true; input.prev.gripStop = true; }
+  if (!grip) input.prev.gripStop = false;
   if (trig && !input.prev.trig) input.confirm = true;
   if (bBtn && !input.prev.b) input.stopReq = true;
   input.prev.trig = trig; input.prev.b = bBtn;
@@ -707,10 +718,22 @@ const waiters = [];
 function waitUntil(fn) { return new Promise(res => waiters.push({ fn, res })); }
 function waitSec(s) { const end = state.now + s * 1000; return waitUntil(() => state.now >= end || state.aborted); }
 let lastT = null;
+// 实测帧率：「每 3 帧画一次 dots」以 90 Hz 为前提（= 30 Hz）。Vive Pro 2 可设 90 或 120 Hz，所以把实测值记下来。
+const fpsMeas = { t0: null, n: 0, hz: null, logged: false };
+function measureFps(time) {
+  if (fpsMeas.t0 === null) { fpsMeas.t0 = time; fpsMeas.n = 0; return; }
+  fpsMeas.n++;
+  if (time - fpsMeas.t0 >= 3000) {
+    fpsMeas.hz = fpsMeas.n / ((time - fpsMeas.t0) / 1000); fpsMeas.t0 = time; fpsMeas.n = 0;
+    if (log.meta) log.meta.measuredFps = +fpsMeas.hz.toFixed(1);
+    if (state.running) logEvent('measured_fps', fpsMeas.hz.toFixed(1));
+  }
+}
 renderer.setAnimationLoop((time) => {
   if (lastT === null) lastT = time;
   const dt = Math.min(0.1, Math.max(0, (time - lastT) / 1000)); lastT = time;
   state.now = time; state.frame++;
+  if (renderer.xr.isPresenting) measureFps(time);
   pollXRInput(dt);
   if (state.running && input.stopReq) { input.stopReq = false; requestAbort('participant_button'); }
   if (flight.active) updateFlight(dt);
@@ -1274,7 +1297,7 @@ let xrSupported = false;
 function updateStatus() {
   const c = activeCondition();
   statusEl.textContent = (xrSupported ? L3('✓ 支持 WebXR，可以进入 VR。', '✓ WebXR supported: ready to enter VR.', '✓ WebXR pris en charge : prêt pour la RV.') :
-      L3('✗ 当前浏览器不支持 immersive-vr（请在 Quest 浏览器中通过 https 或 localhost 打开），可以先用桌面测试。', '✗ This browser does not support immersive-vr (open the page in the Quest browser over https or localhost). The desktop test is available.',
+      L3('✗ 暂未检测到 immersive-vr（Quest：请用 Quest 浏览器通过 https 或 localhost 打开；PC 头显：先启动 SteamVR 并确认头显已识别，页面会自动重新检测，也可以直接点「进入 VR」试试）。可以先用桌面测试。', '✗ This browser does not support immersive-vr (open the page in the Quest browser over https or localhost). The desktop test is available.',
          '✗ Ce navigateur ne prend pas en charge immersive-vr (ouvrez la page dans le navigateur du Quest en https ou localhost). Le test sur ordinateur reste disponible.')) +
     `\n${L3('适应刺激：', 'Adapter: ', 'Stimulus d’adaptation : ')}${tr(P.adapter === 'czuba' ? ['Czuba 2011 复刻', 'Czuba 2011 replication', 'Réplication de Czuba 2011'] : ['原论文 dots', 'Paper dots', 'Points de l’article'])}` +
     `\n${L3(`本次 session 条件：${condName(c)}（被试 ${P.pid}，第 ${P.session} 次）`, `This session: ${condName(c)} (participant ${P.pid}, session ${P.session})`, `Cette session : ${condName(c)} (participant ${P.pid}, session ${P.session})`)}` +
@@ -1284,9 +1307,13 @@ async function prepare() { saveParams(); buildWorld(); buildDots(); czBuild(); }
 
 async function enterVR(fn) {
   await prepare();
+  if (!navigator.xr) throw new Error(L3('浏览器没有 WebXR（navigator.xr 不存在）', 'navigator.xr is missing', 'navigator.xr absent'));
   const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
-  await renderer.xr.setSession(session);
+  try { await renderer.xr.setSession(session); }
+  catch (e) { try { await session.end(); } catch {} throw e; }
+  // 只有运行时报告支持该帧率时才设置（Quest 支持；SteamVR 通常不报告，帧率由 SteamVR 设置决定）
   try { if (session.supportedFrameRates?.includes(P.fps)) await session.updateTargetFrameRate(P.fps); } catch {}
+  fpsMeas.t0 = null; fpsMeas.hz = null;
   session.addEventListener('end', () => { if (state.running) requestAbort('xr_session_ended'); });
   document.body.classList.add('running');
   state.desktop = false; lastT = null; camera.layers.disable(1);
@@ -1353,11 +1380,16 @@ function applyLang(l) {
 buildSSQ('ssqPre'); buildSSQ('ssqPost');
 document.querySelectorAll('#langSwitch button').forEach(b => b.onclick = () => applyLang(b.dataset.lang));
 applyLang(lang);
-(async () => {
+// WebXR 检测：页面打开时、头显连接状态变化时（devicechange）、窗口重新获得焦点时都会重新检测。
+// 即使没检测到，「进入 VR」按钮仍可点（SteamVR 有时要等头显被识别后才报告支持）。
+async function detectXR() {
   try { xrSupported = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')); } catch { xrSupported = false; }
-  document.getElementById('btnVR').disabled = !xrSupported;
+  document.getElementById('btnVR').disabled = !navigator.xr;
   updateStatus();
-})();
+}
+detectXR();
+navigator.xr?.addEventListener('devicechange', detectXR);
+window.addEventListener('focus', () => { if (!document.body.classList.contains('running')) detectXR(); });
 // 离线缓存：https 或 localhost 下注册 service worker，第一次联网打开后即可离线使用
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('./sw.js').then(() => {
