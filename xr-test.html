@@ -22,7 +22,7 @@ canvas{display:none}
 </head>
 <body>
 <main>
-<h1>WebXR 诊断页 <small style="color:#9aa1ad">xr-test v1.0</small></h1>
+<h1>WebXR 诊断页 <small style="color:#9aa1ad">xr-test v1.1</small></h1>
 <p class="sub">用来判断「头显黑屏」是浏览器 / SteamVR 的问题，还是实验程序的问题。先试 <b>测试 A</b>（最简单，只把画面涂成颜色），再试 <b>测试 B</b>（three.js 立方体，和实验用同一个库）。</p>
 
 <div class="card">
@@ -32,7 +32,7 @@ canvas{display:none}
   <button id="btnEnd" class="sec" disabled>退出 VR</button>
   <div style="margin-top:8px">
     <label>抗锯齿 antialias <select id="optAA"><option value="0">关</option><option value="1">开</option></select></label>
-    <label>分辨率 framebufferScale <select id="optScale"><option>1</option><option>0.5</option><option>0.75</option></select></label>
+    <label>分辨率 framebufferScale <select id="optScale"><option>1</option><option>0.5</option><option>0.75</option><option>0.35</option></select></label>
     <label>参考空间 <select id="optRef"><option>local</option><option>local-floor</option><option>viewer</option></select></label>
   </div>
 </div>
@@ -127,6 +127,7 @@ function startLive() {
 }
 async function begin(name, init) {
   if (!navigator.xr) { log('navigator.xr 不存在：浏览器没有开启 WebXR', 'err'); return; }
+  if (session) { log('先结束上一个 VR 会话…'); try { await session.end(); } catch {} await new Promise(r => setTimeout(r, 500)); }
   const o = opts();
   mode = `${name} | antialias=${o.aa} scale=${o.scale} ref=${o.ref}`;
   log('请求 immersive-vr 会话… ' + mode);
