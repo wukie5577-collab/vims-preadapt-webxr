@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.7.1';
+const VERSION = '2.8.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -33,7 +33,7 @@ const SCHEMA = [
   ['maeProbes', ['MAE 检验 trial 数', 'MAE probe trials', 'Essais de sondage de l’effet consécutif'], 0, 'int', ['主 trial 后；0 = 不做', 'After the main trials; 0 = none', 'Après les essais principaux ; 0 = aucun'], G1],
 
   ['preBlank', ['适应前黑屏 (s)', 'Blank before adaptation (s)', 'Écran noir avant l’adaptation (s)'], 0.5, 'num', '', G2],
-  ['adaptDur', ['适应刺激时长 (s)', 'Adaptation duration (s)', 'Durée de l’adaptation (s)'], 3, 'num', '', G2],
+  ['adaptDur', ['适应刺激时长 (s)', 'Adaptation duration (s)', 'Durée de l’adaptation (s)'], 5, 'num', '', G2],
   ['flightDur', ['飞行时长 (s)', 'Flight duration (s)', 'Durée du vol (s)'], 5, 'num', '', G2],
   ['postBlank', ['飞行后黑屏 (s)', 'Blank after flight (s)', 'Écran noir après le vol (s)'], 0.2, 'num', '', G2],
   ['iti', ['ITI (s)', 'Inter-trial interval (s)', 'Intervalle entre essais (s)'], 1.0, 'num', '', G2],
@@ -108,8 +108,8 @@ const SCHEMA = [
     ['简单版：测试点全部随机运动，只问看起来靠近还是远离', 'Simple: test dots are pure noise; only asks toward vs away', 'Simple : points test = bruit pur ; seule question : rapprochement ou éloignement'], G7],
   ['mtSimpleN', ['简单版 trial 数', 'Simple: number of trials', 'Simple : nombre d’essais'], 20, 'int', ['每组', 'Per block', 'Par bloc'], G7],
   ['mtSimpleCoh', ['简单版测试一致性 (%)', 'Simple: test coherence (%)', 'Simple : cohérence du test (%)'], 0, 'num', ['0 = 纯噪声（推荐）；大于 0 时靠近 / 远离各一半', '0 = pure noise (recommended); >0: half toward, half away', '0 = bruit pur (recommandé) ; >0 : moitié rapprochement, moitié éloignement'], G7],
-  ['mtInitAdapt', ['初始适应 (s)', 'Initial adaptation (s)', 'Adaptation initiale (s)'], 3, 'num', ['Czuba 用 100 s', 'Czuba used 100 s', 'Czuba : 100 s'], G7],
-  ['mtTopUp', ['Top-up 适应 (s)', 'Top-up adaptation (s)', 'Adaptation de rappel (s)'], 3, 'num', ['Czuba 用 4 s', 'Czuba used 4 s', 'Czuba : 4 s'], G7],
+  ['mtInitAdapt', ['初始适应 (s)', 'Initial adaptation (s)', 'Adaptation initiale (s)'], 5, 'num', ['Czuba 用 100 s', 'Czuba used 100 s', 'Czuba : 100 s'], G7],
+  ['mtTopUp', ['Top-up 适应 (s)', 'Top-up adaptation (s)', 'Adaptation de rappel (s)'], 5, 'num', ['Czuba 用 4 s', 'Czuba used 4 s', 'Czuba : 4 s'], G7],
   ['mtISI', ['间隔 (s)', 'Interstimulus interval (s)', 'Intervalle inter-stimulus (s)'], 1.25, 'num', '', G7],
   ['mtTestDur', ['测试刺激时长 (s)', 'Test duration (s)', 'Durée du test (s)'], 1, 'num', '', G7],
   ['mtLife', ['测试点寿命 (s)', 'Test dot lifetime (s)', 'Durée de vie des points test (s)'], 0.25, 'num', '', G7],
@@ -1405,9 +1405,9 @@ const UI = {
   pageTitle: ['短时 Pre-adaptation 晕动实验', 'Short pre-adaptation VIMS experiment', 'Expérience courte de pré-adaptation au cybermalaise'],
   h1: ['短时 Pre-adaptation 晕动实验', 'Short pre-adaptation experiment', 'Expérience courte de pré-adaptation'],
   subtitle: ['视觉诱发晕动症（VIMS）', 'Visually induced motion sickness (VIMS)', 'Cybermalaise induit visuellement (VIMS)'],
-  intro: ['每个 trial：黑屏 → 3 s 适应刺激（dots / 注视点）→ 5 s 致晕飞行 → FMS 打分。一次 session 只跑一个条件。',
-          'Each trial: blank → 3-s adaptation (dots / fixation) → 5-s nauseogenic flight → FMS rating. One condition per session.',
-          'Chaque essai : écran noir → adaptation de 3 s (points / fixation) → vol nauséogène de 5 s → évaluation FMS. Une condition par session.'],
+  intro: ['每个 trial：黑屏 → 5 s 适应刺激（默认，可调）（dots / 注视点）→ 5 s 致晕飞行 → FMS 打分。一次 session 只跑一个条件。',
+          'Each trial: blank → 5-s adaptation (default, adjustable) (dots / fixation) → 5-s nauseogenic flight → FMS rating. One condition per session.',
+          'Chaque essai : écran noir → adaptation de 5 s (par défaut, réglable) (points / fixation) → vol nauséogène de 5 s → évaluation FMS. Une condition par session.'],
   btnVR: ['进入 VR 开始实验', 'Enter VR and start', 'Entrer en RV et commencer'],
   btnDesk: ['桌面测试（不戴头显）', 'Desktop test (no headset)', 'Test sur ordinateur (sans casque)'],
   btnDots: ['预览 dots', 'Preview dots', 'Aperçu des points'],
