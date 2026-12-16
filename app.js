@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.6.0';
+const VERSION = '2.7.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -103,14 +103,19 @@ const SCHEMA = [
   ['mtBlock', ['测试组', 'Block', 'Bloc'], 'baseline',
     ['baseline:无适应基线|Baseline (no adaptation)|Ligne de base (sans adaptation)', 'Approaching:靠近适应|Toward adaptation|Adaptation au rapprochement', 'Receding:远离适应|Away adaptation|Adaptation à l’éloignement'],
     ['先做基线，再做适应组', 'Run the baseline first', 'Faire d’abord la ligne de base'], G7],
+  ['mtMode', ['测试方式', 'Test method', 'Méthode de test'], 'simple',
+    ['simple:简单版（只看有没有后效）|Simple (is there an aftereffect?)|Simple (y a-t-il un effet consécutif ?)', 'nulling:精细版（motion nulling，测后效大小）|Advanced (motion nulling, measures size)|Avancé (annulation, mesure la taille)'],
+    ['简单版：测试点全部随机运动，只问看起来靠近还是远离', 'Simple: test dots are pure noise; only asks toward vs away', 'Simple : points test = bruit pur ; seule question : rapprochement ou éloignement'], G7],
+  ['mtSimpleN', ['简单版 trial 数', 'Simple: number of trials', 'Simple : nombre d’essais'], 20, 'int', ['每组', 'Per block', 'Par bloc'], G7],
+  ['mtSimpleCoh', ['简单版测试一致性 (%)', 'Simple: test coherence (%)', 'Simple : cohérence du test (%)'], 0, 'num', ['0 = 纯噪声（推荐）；大于 0 时靠近 / 远离各一半', '0 = pure noise (recommended); >0: half toward, half away', '0 = bruit pur (recommandé) ; >0 : moitié rapprochement, moitié éloignement'], G7],
   ['mtInitAdapt', ['初始适应 (s)', 'Initial adaptation (s)', 'Adaptation initiale (s)'], 3, 'num', ['Czuba 用 100 s', 'Czuba used 100 s', 'Czuba : 100 s'], G7],
   ['mtTopUp', ['Top-up 适应 (s)', 'Top-up adaptation (s)', 'Adaptation de rappel (s)'], 3, 'num', ['Czuba 用 4 s', 'Czuba used 4 s', 'Czuba : 4 s'], G7],
   ['mtISI', ['间隔 (s)', 'Interstimulus interval (s)', 'Intervalle inter-stimulus (s)'], 1.25, 'num', '', G7],
   ['mtTestDur', ['测试刺激时长 (s)', 'Test duration (s)', 'Durée du test (s)'], 1, 'num', '', G7],
   ['mtLife', ['测试点寿命 (s)', 'Test dot lifetime (s)', 'Durée de vie des points test (s)'], 0.25, 'num', '', G7],
-  ['mtCoh', ['一致性水平 (%)', 'Coherence levels (%)', 'Niveaux de cohérence (%)'], '5,20,50,80,95', 'text', ['靠近和远离各一组', 'Each used toward and away', 'Chacun en rapprochement et en éloignement'], G7],
-  ['mtReps', ['每个水平重复次数', 'Repetitions per level', 'Répétitions par niveau'], 8, 'int', ['Czuba 用 12–24', 'Czuba used 12–24', 'Czuba : 12–24'], G7],
-  ['mtUnsure', ['允许“无法确定”', 'Allow “unsure”', 'Autoriser « incertain »'], true, 'bool', ['拟合时记 0.5；不勾选 = Czuba 的二选一', 'Scored 0.5; unchecked = Czuba’s 2AFC', 'Compté 0,5 ; décoché = choix forcé de Czuba'], G7],
+  ['mtCoh', ['精细版：一致性水平 (%)', 'Advanced: coherence levels (%)', 'Avancé : niveaux de cohérence (%)'], '5,20,50,80,95', 'text', ['靠近和远离各一组', 'Each used toward and away', 'Chacun en rapprochement et en éloignement'], G7],
+  ['mtReps', ['精细版：每个水平重复次数', 'Advanced: repetitions per level', 'Avancé : répétitions par niveau'], 8, 'int', ['Czuba 用 12–24', 'Czuba used 12–24', 'Czuba : 12–24'], G7],
+  ['mtUnsure', ['精细版：允许“无法确定”', 'Advanced: allow “unsure”', 'Avancé : autoriser « incertain »'], true, 'bool', ['简单版总是二选一。拟合时记 0.5；不勾选 = Czuba 的二选一', 'Scored 0.5; unchecked = Czuba’s 2AFC', 'Compté 0,5 ; décoché = choix forcé de Czuba'], G7],
   ['mtPractice', ['练习 trial 数', 'Practice trials', 'Essais d’entraînement'], 4, 'int', ['95% 一致性、有反馈、不计入数据', '95% coherence, with feedback, not analysed', 'Cohérence 95 %, avec rétroaction, non analysés'], G7],
   ['mtBreak', ['每隔多少 trial 休息', 'Break every N trials', 'Pause tous les N essais'], 20, 'int', ['休息后重新做初始适应；0 = 不休息', 'Initial adaptation repeated after a break; 0 = no breaks', 'Adaptation initiale refaite après la pause ; 0 = pas de pause'], G7],
   ['mtBeep', ['测试开始提示音', 'Beep at test onset', 'Bip au début du test'], true, 'bool', '', G7],
@@ -692,7 +697,7 @@ function logFrame() {
 const FRAME_HEADER = 't,frame,trial,phase,head_x,head_y,head_z,head_qx,head_qy,head_qz,head_qw,rig_x,rig_y,rig_z,rig_pitch,rig_yaw,rig_roll,flight_speed,flight_roll_cmd,flight_yaw_cmd,dots_drawn';
 function toCSV(rows) {
   if (!rows.length) return '';
-  const keys = Object.keys(rows[0]);
+  const keys = [...new Set(rows.flatMap(r => Object.keys(r)))]; // 各行字段可能不同（简单版 / 精细版汇总）
   const esc = v => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   return keys.join(',') + '\n' + rows.map(r => keys.map(k => esc(r[k])).join(',')).join('\n') + '\n';
 }
@@ -943,11 +948,12 @@ function mtSave(list) { try { localStorage.setItem(MT_KEY, JSON.stringify(list))
 const MT_BLOCK = { baseline: ['无适应基线', 'Baseline (no adaptation)', 'Ligne de base (sans adaptation)'], Approaching: ['靠近适应', 'Toward adaptation', 'Adaptation au rapprochement'], Receding: ['远离适应', 'Away adaptation', 'Adaptation à l’éloignement'] };
 const blockName = b => tr(MT_BLOCK[b]);
 
-async function askToward() { // 左 = 靠近，右 = 远离，下 / 扳机 = 无法确定（若允许）
+async function askToward() { // 左 = 靠近，右 = 远离，下 / 扳机 = 无法确定（若允许；简单版总是二选一）
+  const allowUnsure = P.mtUnsure && P.mtMode !== 'simple';
   const tw = L3('← 靠近', '← Toward', '← Rapprochement'), aw = L3('远离 →', 'Away →', 'Éloignement →'), un = L3('↓ 无法确定', '↓ Unsure', '↓ Incertain');
-  const opts = P.mtUnsure ? [tw, un, aw] : [tw, aw];
+  const opts = allowUnsure ? [tw, un, aw] : [tw, aw];
   panel.place(); panel.choice(L3('点在靠近还是远离？', 'Were the dots moving toward you or away?', 'Les points se rapprochaient-ils ou s’éloignaient-ils ?'), opts, -1,
-    P.mtUnsure ? L3('摇杆向左 / 向右直接作答；向下或扣扳机 = 无法确定', 'Stick left / right answers directly; down or trigger = unsure', 'Joystick à gauche / à droite pour répondre ; vers le bas ou gâchette = incertain')
+    allowUnsure ? L3('摇杆向左 / 向右直接作答；向下或扣扳机 = 无法确定', 'Stick left / right answers directly; down or trigger = unsure', 'Joystick à gauche / à droite pour répondre ; vers le bas ou gâchette = incertain')
                : L3('摇杆向左 / 向右直接作答', 'Stick left / right answers directly', 'Joystick à gauche / à droite pour répondre'));
   consumeConfirm(); consumeStep(); consumeDown();
   const t0 = state.now; let res = null;
@@ -958,7 +964,7 @@ async function askToward() { // 左 = 靠近，右 = 远离，下 / 扳机 = 无
     const rt = ((state.now - t0) / 1000).toFixed(3);
     if (s < 0) { res = { toward: 1, label: 'toward', rt }; return true; }
     if (s > 0) { res = { toward: 0, label: 'away', rt }; return true; }
-    if (P.mtUnsure && (d || c)) { res = { toward: 0.5, label: 'unsure', rt }; return true; }
+    if (allowUnsure && (d || c)) { res = { toward: 0.5, label: 'unsure', rt }; return true; }
     return false;
   });
   panel.hide(); return res;
@@ -993,18 +999,25 @@ async function mtInitialAdapt(dir, again) {
 async function runMaeTest() {
   const block = P.mtBlock in MT_BLOCK ? P.mtBlock : 'baseline';
   const dir = block === 'Approaching' ? 1 : block === 'Receding' ? -1 : 0;
-  const levels = String(P.mtCoh).split(/[,，\s]+/).map(Number).filter(v => isFinite(v) && v > 0).map(v => v / 100);
+  const simple = P.mtMode === 'simple';
   let list = [];
-  for (let r = 0; r < Math.max(1, P.mtReps); r++) for (const l of levels) list.push(l, -l);
+  if (simple) { // 简单版：固定一个一致性（默认 0 = 纯噪声），> 0 时靠近 / 远离各一半
+    const c = Math.max(0, Math.min(100, +P.mtSimpleCoh || 0)) / 100, n = Math.max(1, P.mtSimpleN | 0);
+    for (let i = 0; i < n; i++) list.push(c === 0 ? 0 : (i % 2 ? -c : c));
+  } else {
+    const levels = String(P.mtCoh).split(/[,，\s]+/).map(Number).filter(v => isFinite(v) && v > 0).map(v => v / 100);
+    for (let r = 0; r < Math.max(1, P.mtReps); r++) for (const l of levels) list.push(l, -l);
+  }
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
   Object.assign(log, { trials: [], frames: [], events: [], mae: [], maeTest: [] });
   state.running = true; state.aborted = false; state.trial = 0;
-  log.meta = { version: VERSION, kind: 'mae_test', startUtc: new Date().toISOString(), condition: 'MAEtest-' + block, participant: P.pid, session: P.session,
+  log.meta = { version: VERSION, kind: 'mae_test', mode: simple ? 'simple' : 'nulling', startUtc: new Date().toISOString(), condition: 'MAEtest-' + block, participant: P.pid, session: P.session,
     block, params: { ...P }, userAgent: navigator.userAgent, xr: renderer.xr.isPresenting, frameRate: renderer.xr.getSession()?.frameRate ?? null };
   placeRigAtSegment(0); showScene(false);
   czStart('fix'); czCue('fix', '');
-  const respLine = P.mtUnsure ? L3('作答：摇杆左 = 靠近，右 = 远离，下（或扳机）= 无法确定', 'Respond: stick left = toward, right = away, down (or trigger) = unsure', 'Réponse : joystick à gauche = rapprochement, à droite = éloignement, vers le bas (ou gâchette) = incertain')
-                              : L3('作答：摇杆左 = 靠近，右 = 远离（必须二选一）', 'Respond: stick left = toward, right = away (forced choice)', 'Réponse : joystick à gauche = rapprochement, à droite = éloignement (choix forcé)');
+  const respLine = (P.mtUnsure && !simple) ? L3('作答：摇杆左 = 靠近，右 = 远离，下（或扳机）= 无法确定', 'Respond: stick left = toward, right = away, down (or trigger) = unsure', 'Réponse : joystick à gauche = rapprochement, à droite = éloignement, vers le bas (ou gâchette) = incertain')
+                              : L3('作答：摇杆左 = 靠近，右 = 远离（必须二选一）', 'Respond: stick left = toward, right = away (forced choice)', 'Réponse : joystick à gauche = rapprochement, à droite = éloignement (choix forcé)')
+    + (simple ? L3('。看不清时也凭第一感觉选一个', '. If unsure, go with your first impression', '. En cas de doute, suivez votre première impression') : '');
   await waitConfirm([L3('后效测试：', 'MAE test: ', 'Test de l’effet consécutif : ') + blockName(block),
     L3('请全程盯住中央的注视点，不要看别处', 'Keep your eyes on the central fixation point throughout.', 'Gardez les yeux sur le point de fixation central tout au long du test.'), L3('扣扳机继续', 'Pull the trigger to continue', 'Appuyez sur la gâchette pour continuer')]);
   await waitConfirm([L3('每个 trial 的顺序', 'Each trial', 'Déroulement d’un essai'),
@@ -1049,6 +1062,7 @@ async function runMaeTest() {
     log.maeTest.push({ participant: P.pid, session: P.session, block, trial: k + 1, ...r });
   }
   czStop();
+  if (simple) return finishSimple(block);
   const done = log.maeTest.filter(t => t.response_toward !== '');
   const fit = done.length >= 4 ? logisticFit(done.map(t => t.coherence), done.map(t => t.response_toward)) : null; // “无法确定”记 0.5
   const sure = done.filter(t => t.response !== 'unsure');
@@ -1068,8 +1082,61 @@ async function runMaeTest() {
   finishMae();
 }
 
+// ---- 简单版统计：精确二项检验（对 50%）和 Fisher 精确检验（对基线），双侧
+function lnFact(n) { let s = 0; for (let i = 2; i <= n; i++) s += Math.log(i); return s; }
+function lnChoose(n, k) { return lnFact(n) - lnFact(k) - lnFact(n - k); }
+function binomTest(k, n) { // H0: p = 0.5，双侧（把概率 ≤ 观测值概率的结果都加起来）
+  if (!n) return NaN; const pk = x => Math.exp(lnChoose(n, x) - n * Math.LN2), p0 = pk(k);
+  let p = 0; for (let x = 0; x <= n; x++) { const q = pk(x); if (q <= p0 * (1 + 1e-9)) p += q; } return Math.min(1, p);
+}
+function fisherTest(k1, n1, k2, n2) { // 2×2 表，双侧
+  if (!n1 || !n2) return NaN; const K = k1 + k2, N = n1 + n2;
+  const pr = x => Math.exp(lnChoose(n1, x) + lnChoose(n2, K - x) - lnChoose(N, K)), p0 = pr(k1);
+  let p = 0; for (let x = Math.max(0, K - n2); x <= Math.min(K, n1); x++) { const q = pr(x); if (q <= p0 * (1 + 1e-9)) p += q; } return Math.min(1, p);
+}
+const fmtP = p => isFinite(p) ? (p < 0.001 ? '< 0.001' : p.toFixed(3)) : '–';
+async function finishSimple(block) {
+  const done = log.maeTest.filter(t => t.response_toward !== '');
+  const n = done.length, k = done.filter(t => t.response_toward === 1).length;
+  const pB = binomTest(k, n);
+  log.meta.endUtc = new Date().toISOString(); log.meta.trialsCompleted = n; log.meta.aborted = state.aborted; log.meta.abortReason = state.abortReason;
+  log.meta.simple = { coherence: (+P.mtSimpleCoh || 0) / 100, n, n_toward: k, p_toward: n ? k / n : null, p_binom_vs_50: pB };
+  if (n) { const all = mtLoad(); all.push({ participant: P.pid, session: P.session, block, mode: 'simple', coherence: (+P.mtSimpleCoh || 0) / 100, n, n_toward: k, p_toward: +(k / n).toFixed(4), p_binom_vs_50: +pB.toFixed(4), utc: log.meta.endUtc }); mtSave(all); }
+  logEvent('mae_test_end', state.aborted ? 'aborted' : 'completed');
+  state.aborted = false; setPhase('mt_end');
+  if (state.desktop || renderer.xr.isPresenting) await waitConfirm([L3('后效测试结束，谢谢！', 'MAE test finished. Thank you!', 'Test terminé. Merci !'),
+    L3(`回答“靠近”：${k} / ${n}`, `“Toward” answers: ${k} / ${n}`, `Réponses « rapprochement » : ${k} / ${n}`)]);
+  state.running = false; czStop(); panel.hide(); showScene(false);
+  const s = renderer.xr.getSession(); if (s) { try { await s.end(); } catch {} }
+  document.body.classList.remove('running');
+  const box = document.getElementById('resultBox'); box.style.display = 'block';
+  document.getElementById('resultText').textContent =
+    `${L3('后效测试（简单版）：', 'MAE test (simple): ', 'Test de l’effet consécutif (simple) : ')}${blockName(block)}\n${L3('完成 trial：', 'Trials completed: ', 'Essais terminés : ')}${n}${log.meta.aborted ? ' (' + L3('中止', 'aborted', 'interrompu') + ': ' + log.meta.abortReason + ')' : ''}` +
+    `\n${L3('回答“靠近”的比例', 'Proportion of “toward” answers', 'Proportion de réponses « rapprochement »')}: ${k}/${n} = ${n ? (100 * k / n).toFixed(0) : '–'}%  (${L3('与 50% 比较', 'vs 50%', 'contre 50 %')}: ${L3('二项检验', 'binomial test', 'test binomial')} p = ${fmtP(pB)})` +
+    mtSummaryText();
+  const nUp = await uploadAll();
+  document.getElementById('resultText').textContent += '\n' + (nUp ? L3(`已自动保存 ${nUp} 个文件到电脑的 data/ 目录。`, `${nUp} files saved automatically to data/ on the computer.`, `${nUp} fichiers enregistrés automatiquement dans data/ sur l’ordinateur.`)
+    : L3('（未连接 server.py，请点下面按钮下载数据）', '(server.py not connected: use the buttons below to download the data)', '(server.py non connecté : utilisez les boutons ci-dessous pour télécharger les données)'));
+  window.scrollTo(0, 0);
+}
+
 function mtSummaryText() {
-  const rows = mtLoad().filter(r => r.participant === P.pid);
+  const simpleRows = mtLoad().filter(r => r.participant === P.pid && r.mode === 'simple');
+  if (simpleRows.length) {
+    const last = {}; for (const r of simpleRows) last[r.block] = r;
+    let s = '\n\n' + L3('本被试简单版后效测试（每组取最近一次）：', 'Simple MAE blocks for this participant (latest of each):', 'Blocs simples pour ce participant (le plus récent de chaque) :');
+    for (const [b, r] of Object.entries(last)) s += `\n  ${blockName(b)}: ${L3('靠近', 'toward', 'rapprochement')} ${r.n_toward}/${r.n} = ${(100 * r.p_toward).toFixed(0)}%  (${L3('对 50%', 'vs 50%', 'contre 50 %')} p = ${fmtP(r.p_binom_vs_50)})`;
+    if (last.baseline) for (const b of ['Approaching', 'Receding']) if (last[b]) {
+      const r = last[b], q = last.baseline;
+      s += `\n  ${blockName(b)} − ${blockName('baseline')}: ${(100 * (r.p_toward - q.p_toward)).toFixed(0)} ${L3('个百分点', 'percentage points', 'points de pourcentage')}  (${L3('Fisher 精确检验', 'Fisher exact test', 'test exact de Fisher')} p = ${fmtP(fisherTest(r.n_toward, r.n, q.n_toward, q.n))})`;
+    }
+    s += '\n  ' + L3('预期：靠近适应后回答“靠近”变少（后效是反方向的），远离适应后变多。', 'Expected: fewer “toward” answers after toward adaptation (the aftereffect goes the other way), more after away adaptation.', 'Attendu : moins de « rapprochement » après adaptation au rapprochement (l’effet va dans l’autre sens), plus après adaptation à l’éloignement.');
+    return s + mtNullingSummary();
+  }
+  return mtNullingSummary();
+}
+function mtNullingSummary() {
+  const rows = mtLoad().filter(r => r.participant === P.pid && r.mode !== 'simple');
   if (!rows.length) return '';
   const last = {}; for (const r of rows) last[r.block] = r;
   let s = '\n' + L3('本被试已完成的后效测试（每种取最近一次）：', 'Completed MAE blocks for this participant (latest of each):', 'Blocs terminés pour ce participant (le plus récent de chaque) :');
