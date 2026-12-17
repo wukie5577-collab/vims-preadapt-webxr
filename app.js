@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.12.1';
+const VERSION = '2.13.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -92,7 +92,7 @@ const SCHEMA = [
   ['czEccMin', ['环形内径 (°)', 'Annulus inner eccentricity (°)', 'Excentricité interne de l’anneau (°)'], 2.5, 'num', '', G6],
   ['czEccMax', ['环形外径 (°)', 'Annulus outer eccentricity (°)', 'Excentricité externe de l’anneau (°)'], 30, 'num', ['Czuba 原文 8°（显示器只有 22°）', 'Paper: 8° (22° display)', 'Article : 8° (écran de 22°)'], G6],
   ['czDisp', ['视差范围 ± (arcmin)', 'Disparity range ± (arcmin)', 'Plage de disparité ± (arcmin)'], 72, 'num', '', G6],
-  ['czSpeed', ['单眼速度 (°/s)', 'Monocular speed (°/s)', 'Vitesse monoculaire (°/s)'], 1, 'num', ['两眼相反方向。Czuba = 0.6；v2.11 默认 1', 'Opposite directions in the two eyes. Czuba = 0.6; default 1 since v2.11', 'Sens opposés dans les deux yeux. Czuba = 0,6 ; 1 par défaut depuis v2.11'], G6],
+  ['czSpeed', ['单眼速度 (°/s)', 'Monocular speed (°/s)', 'Vitesse monoculaire (°/s)'], 3, 'num', ['两眼相反方向。Czuba = 0.6；v2.13 默认 3。主实验的 Czuba 适应、后效测试（适应、练习、测试）全部用这一个值', 'Opposite directions in the two eyes. Czuba = 0.6; default 3 since v2.13. Used by every Czuba mode (main-experiment adaptation, MAE adaptation / practice / test)', 'Sens opposés dans les deux yeux. Czuba = 0,6 ; 3 par défaut depuis v2.13. Utilisé par tous les modes Czuba'], G6],
   ['czPlane', ['注视平面距离 (m)', 'Fixation plane distance (m)', 'Distance du plan de fixation (m)'], 1.5, 'num', ['±72 arcmin 需 ≤ 3 m', '±72 arcmin needs ≤ 3 m', '±72 arcmin exige ≤ 3 m'], G6],
   ['czGray', ['中灰背景', 'Mid-gray background', 'Fond gris moyen'], true, 'bool', ['不勾选则黑色', 'Unchecked: black', 'Décoché : noir'], G6],
   ['czNoise', ['1/f 噪声纹理', '1/f noise texture', 'Texture de bruit 1/f'], true, 'bool', ['注视点周围和环外，零视差', 'Around fixation and outside the annulus, zero disparity', 'Autour de la fixation et hors de l’anneau, disparité nulle'], G6],
