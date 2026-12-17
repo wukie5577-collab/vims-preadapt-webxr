@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.10.1';
+const VERSION = '2.11.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -92,7 +92,7 @@ const SCHEMA = [
   ['czEccMin', ['环形内径 (°)', 'Annulus inner eccentricity (°)', 'Excentricité interne de l’anneau (°)'], 2.5, 'num', '', G6],
   ['czEccMax', ['环形外径 (°)', 'Annulus outer eccentricity (°)', 'Excentricité externe de l’anneau (°)'], 30, 'num', ['Czuba 原文 8°（显示器只有 22°）', 'Paper: 8° (22° display)', 'Article : 8° (écran de 22°)'], G6],
   ['czDisp', ['视差范围 ± (arcmin)', 'Disparity range ± (arcmin)', 'Plage de disparité ± (arcmin)'], 72, 'num', '', G6],
-  ['czSpeed', ['单眼速度 (°/s)', 'Monocular speed (°/s)', 'Vitesse monoculaire (°/s)'], 2, 'num', ['两眼相反方向。Czuba = 0.6；v2.10 默认 2（Quest 上 0.6 看不出深度运动）', 'Opposite directions in the two eyes. Czuba = 0.6; default 2 since v2.10 (0.6 is hard to see on Quest)', 'Sens opposés dans les deux yeux. Czuba = 0,6 ; 2 par défaut depuis v2.10'], G6],
+  ['czSpeed', ['单眼速度 (°/s)', 'Monocular speed (°/s)', 'Vitesse monoculaire (°/s)'], 1, 'num', ['两眼相反方向。Czuba = 0.6；v2.11 默认 1', 'Opposite directions in the two eyes. Czuba = 0.6; default 1 since v2.11', 'Sens opposés dans les deux yeux. Czuba = 0,6 ; 1 par défaut depuis v2.11'], G6],
   ['czPlane', ['注视平面距离 (m)', 'Fixation plane distance (m)', 'Distance du plan de fixation (m)'], 1.5, 'num', ['±72 arcmin 需 ≤ 3 m', '±72 arcmin needs ≤ 3 m', '±72 arcmin exige ≤ 3 m'], G6],
   ['czGray', ['中灰背景', 'Mid-gray background', 'Fond gris moyen'], true, 'bool', ['不勾选则黑色', 'Unchecked: black', 'Décoché : noir'], G6],
   ['czNoise', ['1/f 噪声纹理', '1/f noise texture', 'Texture de bruit 1/f'], true, 'bool', ['注视点周围和环外，零视差', 'Around fixation and outside the annulus, zero disparity', 'Autour de la fixation et hors de l’anneau, disparité nulle'], G6],
@@ -112,7 +112,7 @@ const SCHEMA = [
   ['mtTopUp', ['Top-up 适应 (s)', 'Top-up adaptation (s)', 'Adaptation de rappel (s)'], 5, 'num', ['Czuba 用 4 s', 'Czuba used 4 s', 'Czuba : 4 s'], G7],
   ['mtISI', ['间隔 (s)', 'Interstimulus interval (s)', 'Intervalle inter-stimulus (s)'], 1.25, 'num', '', G7],
   ['mtTestDur', ['测试刺激时长 (s)', 'Test duration (s)', 'Durée du test (s)'], 1, 'num', '', G7],
-  ['mtLife', ['测试点寿命 (s)', 'Test dot lifetime (s)', 'Durée de vie des points test (s)'], 0.25, 'num', '', G7],
+  ['mtLife', ['测试点寿命 (s)', 'Test dot lifetime (s)', 'Durée de vie des points test (s)'], 1, 'num', ['≥ 测试时长 = 测试中不重生（v2.11 默认 1；旧版 0.25 看起来在闪）', '≥ test duration = no respawn during the test (default 1 since v2.11)', '≥ durée du test = pas de réapparition (1 par défaut depuis v2.11)'], G7],
   ['mtCoh', ['精细版：一致性水平 (%)', 'Advanced: coherence levels (%)', 'Avancé : niveaux de cohérence (%)'], '5,20,50,80,95', 'text', ['靠近和远离各一组', 'Each used toward and away', 'Chacun en rapprochement et en éloignement'], G7],
   ['mtReps', ['精细版：每个水平重复次数', 'Advanced: repetitions per level', 'Avancé : répétitions par niveau'], 8, 'int', ['Czuba 用 12–24', 'Czuba used 12–24', 'Czuba : 12–24'], G7],
   ['mtUnsure', ['精细版：允许“无法确定”', 'Advanced: allow “unsure”', 'Avancé : autoriser « incertain »'], true, 'bool', ['简单版总是二选一。拟合时记 0.5；不勾选 = Czuba 的二选一', 'Scored 0.5; unchecked = Czuba’s 2AFC', 'Compté 0,5 ; décoché = choix forcé de Czuba'], G7],
@@ -1029,17 +1029,25 @@ function czPlace(i) { // 环形区域内面积均匀
   cz.x[i] = r * Math.cos(ph); cz.y[i] = r * Math.sin(ph);
 }
 function czRandomDisp() { return (Math.random() * 2 - 1) * P.czDisp * ARCMIN; }
+// 测试点的起始视差：保证在寿命 / 测试时长内一直朝自己的方向连续运动，不会走出范围跳回另一端（v2.11）
+function czTestDisp(i) {
+  const dmax = P.czDisp * ARCMIN, s = cz.sig[i] ? -Math.sign(cz.coh) : cz.ndir[i];
+  const travel = 2 * P.czSpeed * D2R * Math.min(P.mtLife, P.mtTestDur);
+  if (travel >= 2 * dmax) return czRandomDisp();
+  const lo = s > 0 ? -dmax : -dmax + travel, hi = s > 0 ? dmax - travel : dmax;
+  return lo + Math.random() * (hi - lo);
+}
 // mode: 'fix'（只有注视和噪声）、'adapt'（dir: +1 靠近, -1 远离, 0 静止）、'test'（coh: -1..1，正 = 靠近）
 function czStart(mode, opt = {}) {
   if (!cz.built) czBuild();
   cz.mode = mode; cz.dir = opt.dir ?? 0; cz.coh = opt.coh ?? 0;
   const n = cz.n, nSig = Math.round(Math.abs(cz.coh) * n);
   for (let i = 0; i < n; i++) {
-    czPlace(i); cz.d[i] = czRandomDisp();
-    cz.life[i] = mode === 'test' ? P.mtLife : Infinity;
-    cz.age[i] = mode === 'test' ? Math.random() * P.mtLife : 0;
     cz.sig[i] = i < nSig ? 1 : 0;
     cz.ndir[i] = Math.random() < 0.5 ? -1 : 1;
+    czPlace(i); cz.d[i] = mode === 'test' ? czTestDisp(i) : czRandomDisp();
+    cz.life[i] = mode === 'test' ? P.mtLife : Infinity;
+    cz.age[i] = 0; // v2.11：测试开始时所有点都是新的，寿命 ≥ 测试时长时整个测试中不重生
   }
   cz.L.visible = cz.R.visible = mode !== 'fix';
   scene.background = P.czGray ? new THREE.Color().setRGB(CZ_GRAY, CZ_GRAY, CZ_GRAY) : new THREE.Color(0x000000);
@@ -1083,7 +1091,7 @@ function czUpdate(dt) {
     cz.d[i] += s * step;
     if (cz.d[i] > dmax) { cz.d[i] -= 2 * dmax; czPlace(i); }            // 走出体积：绕到另一端并随机换位置
     else if (cz.d[i] < -dmax) { cz.d[i] += 2 * dmax; czPlace(i); }
-    if (cz.mode === 'test') { cz.age[i] += dt; if (cz.age[i] >= cz.life[i]) { cz.age[i] -= cz.life[i]; czPlace(i); cz.d[i] = czRandomDisp(); cz.ndir[i] = Math.random() < 0.5 ? -1 : 1; } }
+    if (cz.mode === 'test') { cz.age[i] += dt; if (cz.age[i] >= cz.life[i]) { cz.age[i] -= cz.life[i]; czPlace(i); cz.ndir[i] = Math.random() < 0.5 ? -1 : 1; cz.d[i] = czTestDisp(i); } }
     const h = cz.d[i] * D / 2; // 每只眼在注视平面上的水平偏移
     _czm.compose(_czp.set(cz.x[i] - h, cz.y[i], 0), _czq, _czs); cz.L.setMatrixAt(i, _czm);
     _czm.compose(_czp.set(cz.x[i] + h, cz.y[i], 0), _czq, _czs); cz.R.setMatrixAt(i, _czm);
