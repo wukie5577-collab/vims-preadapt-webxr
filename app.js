@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.13.0';
+const VERSION = '2.13.1';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -1045,6 +1045,8 @@ function czTestDisp(i) {
 // mode: 'fix'（只有注视和噪声）、'adapt'（dir: +1 靠近, -1 远离, 0 静止）、'test'（coh: -1..1，正 = 靠近）
 function czStart(mode, opt = {}) {
   if (!cz.built) czBuild();
+  // v2.13.1：已经在同方向适应中（例如初始适应直接接第 1 个 trial 的 top-up）就继续，不重新撒点，否则画面会整体“刷新”一次
+  if (mode === 'adapt' && cz.mode === 'adapt' && cz.dir === (opt.dir ?? 0) && cz.group.visible) return;
   cz.mode = mode; cz.dir = opt.dir ?? 0; cz.coh = opt.coh ?? 0;
   const n = cz.n, nSig = Math.round(Math.abs(cz.coh) * n);
   for (let i = 0; i < n; i++) {
