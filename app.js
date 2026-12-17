@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.11.0';
+const VERSION = '2.12.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -107,6 +107,9 @@ const SCHEMA = [
     ['simple:简单版（只看有没有后效）|Simple (is there an aftereffect?)|Simple (y a-t-il un effet consécutif ?)', 'nulling:精细版（motion nulling，测后效大小）|Advanced (motion nulling, measures size)|Avancé (annulation, mesure la taille)'],
     ['简单版：测试点全部随机运动，只问看起来靠近还是远离', 'Simple: test dots are pure noise; only asks toward vs away', 'Simple : points test = bruit pur ; seule question : rapprochement ou éloignement'], G7],
   ['mtSimpleN', ['简单版 trial 数', 'Simple: number of trials', 'Simple : nombre d’essais'], 20, 'int', ['每组', 'Per block', 'Par bloc'], G7],
+  ['mtNoise', ['测试噪声点', 'Test noise dots', 'Points de bruit du test'], 'static',
+    ['static:静止（经典静态 MAE 测试，推荐）|Static (classic static MAE test, recommended)|Immobiles (test statique classique, recommandé)', 'moving:一半靠近一半远离|Half toward, half away|Moitié rapprochement, moitié éloignement'],
+    ['一半靠近一半远离时，每只眼里的点同时向左和向右动，容易看成水平滑动', 'With half toward / half away, each eye sees dots moving both left and right, which tends to look like lateral sliding', 'Moitié / moitié : chaque œil voit des points aller à gauche et à droite (glissement latéral)'], G7],
   ['mtSimpleCoh', ['简单版测试一致性 (%)', 'Simple: test coherence (%)', 'Simple : cohérence du test (%)'], 0, 'num', ['0 = 纯噪声（推荐）；大于 0 时靠近 / 远离各一半', '0 = pure noise (recommended); >0: half toward, half away', '0 = bruit pur (recommandé) ; >0 : moitié rapprochement, moitié éloignement'], G7],
   ['mtInitAdapt', ['初始适应 (s)', 'Initial adaptation (s)', 'Adaptation initiale (s)'], 5, 'num', ['Czuba 用 100 s', 'Czuba used 100 s', 'Czuba : 100 s'], G7],
   ['mtTopUp', ['Top-up 适应 (s)', 'Top-up adaptation (s)', 'Adaptation de rappel (s)'], 5, 'num', ['Czuba 用 4 s', 'Czuba used 4 s', 'Czuba : 4 s'], G7],
@@ -1030,8 +1033,10 @@ function czPlace(i) { // 环形区域内面积均匀
 }
 function czRandomDisp() { return (Math.random() * 2 - 1) * P.czDisp * ARCMIN; }
 // 测试点的起始视差：保证在寿命 / 测试时长内一直朝自己的方向连续运动，不会走出范围跳回另一端（v2.11）
+function czTestDir(i) { return cz.sig[i] ? -Math.sign(cz.coh) : (P.mtNoise === 'moving' ? cz.ndir[i] : 0); } // 噪声点：v2.12 默认静止
 function czTestDisp(i) {
-  const dmax = P.czDisp * ARCMIN, s = cz.sig[i] ? -Math.sign(cz.coh) : cz.ndir[i];
+  const dmax = P.czDisp * ARCMIN, s = czTestDir(i);
+  if (s === 0) return czRandomDisp();
   const travel = 2 * P.czSpeed * D2R * Math.min(P.mtLife, P.mtTestDur);
   if (travel >= 2 * dmax) return czRandomDisp();
   const lo = s > 0 ? -dmax : -dmax + travel, hi = s > 0 ? dmax - travel : dmax;
@@ -1087,7 +1092,7 @@ function czUpdate(dt) {
   for (let i = 0; i < cz.n; i++) {
     let s = 0;
     if (cz.mode === 'adapt') s = -cz.dir;                              // 靠近：视差减小
-    else s = cz.sig[i] ? -Math.sign(cz.coh) : cz.ndir[i]; // 测试：信号点一致运动；噪声点各自随机一个固定方向（v2.10，以前每帧随机游走，看起来只是在闪）
+    else s = czTestDir(i); // 测试：信号点一致运动；噪声点各自随机一个固定方向（v2.10，以前每帧随机游走，看起来只是在闪）
     cz.d[i] += s * step;
     if (cz.d[i] > dmax) { cz.d[i] -= 2 * dmax; czPlace(i); }            // 走出体积：绕到另一端并随机换位置
     else if (cz.d[i] < -dmax) { cz.d[i] += 2 * dmax; czPlace(i); }
