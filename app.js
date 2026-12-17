@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.9.0';
+const VERSION = '2.10.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -92,7 +92,7 @@ const SCHEMA = [
   ['czEccMin', ['环形内径 (°)', 'Annulus inner eccentricity (°)', 'Excentricité interne de l’anneau (°)'], 2.5, 'num', '', G6],
   ['czEccMax', ['环形外径 (°)', 'Annulus outer eccentricity (°)', 'Excentricité externe de l’anneau (°)'], 30, 'num', ['Czuba 原文 8°（显示器只有 22°）', 'Paper: 8° (22° display)', 'Article : 8° (écran de 22°)'], G6],
   ['czDisp', ['视差范围 ± (arcmin)', 'Disparity range ± (arcmin)', 'Plage de disparité ± (arcmin)'], 72, 'num', '', G6],
-  ['czSpeed', ['单眼速度 (°/s)', 'Monocular speed (°/s)', 'Vitesse monoculaire (°/s)'], 0.6, 'num', ['两眼相反方向', 'Opposite directions in the two eyes', 'Sens opposés dans les deux yeux'], G6],
+  ['czSpeed', ['单眼速度 (°/s)', 'Monocular speed (°/s)', 'Vitesse monoculaire (°/s)'], 2, 'num', ['两眼相反方向。Czuba = 0.6；v2.10 默认 2（Quest 上 0.6 看不出深度运动）', 'Opposite directions in the two eyes. Czuba = 0.6; default 2 since v2.10 (0.6 is hard to see on Quest)', 'Sens opposés dans les deux yeux. Czuba = 0,6 ; 2 par défaut depuis v2.10'], G6],
   ['czPlane', ['注视平面距离 (m)', 'Fixation plane distance (m)', 'Distance du plan de fixation (m)'], 1.5, 'num', ['±72 arcmin 需 ≤ 3 m', '±72 arcmin needs ≤ 3 m', '±72 arcmin exige ≤ 3 m'], G6],
   ['czGray', ['中灰背景', 'Mid-gray background', 'Fond gris moyen'], true, 'bool', ['不勾选则黑色', 'Unchecked: black', 'Décoché : noir'], G6],
   ['czNoise', ['1/f 噪声纹理', '1/f noise texture', 'Texture de bruit 1/f'], true, 'bool', ['注视点周围和环外，零视差', 'Around fixation and outside the annulus, zero disparity', 'Autour de la fixation et hors de l’anneau, disparité nulle'], G6],
@@ -126,7 +126,12 @@ const LS_KEY = 'preadapt_params_v4';  // 删除的参数在旧缓存里会被忽
 let P = loadParams();
 
 function loadParams() {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(LS_KEY) || '{}') }; }
+  try {
+    const st = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    // v2.10 迁移：旧版保存的 Czuba 速度 0.6 自动改成新默认 2（只做一次，之后手动改的值保留）
+    if (!localStorage.getItem('preadapt_mig_2_10')) { if (st.czSpeed === 0.6) st.czSpeed = DEFAULTS.czSpeed; localStorage.setItem('preadapt_mig_2_10', '1'); localStorage.setItem(LS_KEY, JSON.stringify({ ...DEFAULTS, ...st })); }
+    return { ...DEFAULTS, ...st };
+  }
   catch { return { ...DEFAULTS }; }
 }
 function saveParams() { try { localStorage.setItem(LS_KEY, JSON.stringify(P)); } catch {} }
@@ -153,7 +158,7 @@ function buildForm() {
         if (type === 'bool') { inp.type = 'checkbox'; inp.checked = !!P[key]; }
         else { inp.type = type === 'text' ? 'text' : 'number'; if (type !== 'text') inp.step = 'any'; inp.value = P[key]; }
       }
-      inp.id = 'p_' + key;
+      inp.id = 'p_' + key; inp.autocomplete = 'off';
       inp.addEventListener('change', () => {
         if (type === 'bool') P[key] = inp.checked;
         else if (type === 'int') P[key] = parseInt(inp.value, 10) || 0;
@@ -1010,7 +1015,7 @@ function czBuild() {
   for (let i = 0; i < n; i++) { const v = i % 2 ? CZ_DARK : CZ_LIGHT; col.setRGB(v, v, v); cz.L.setColorAt(i, col); cz.R.setColorAt(i, col); }
   cz.group.add(cz.L, cz.R);
   cz.x = new Float32Array(n); cz.y = new Float32Array(n); cz.d = new Float32Array(n);
-  cz.age = new Float32Array(n); cz.life = new Float32Array(n); cz.sig = new Int8Array(n);
+  cz.age = new Float32Array(n); cz.life = new Float32Array(n); cz.sig = new Int8Array(n); cz.ndir = new Int8Array(n);
   cz.built = true;
 }
 function czPlace(i) { // 环形区域内面积均匀
@@ -1030,6 +1035,7 @@ function czStart(mode, opt = {}) {
     cz.life[i] = mode === 'test' ? P.mtLife : Infinity;
     cz.age[i] = mode === 'test' ? Math.random() * P.mtLife : 0;
     cz.sig[i] = i < nSig ? 1 : 0;
+    cz.ndir[i] = Math.random() < 0.5 ? -1 : 1;
   }
   cz.L.visible = cz.R.visible = mode !== 'fix';
   scene.background = P.czGray ? new THREE.Color().setRGB(CZ_GRAY, CZ_GRAY, CZ_GRAY) : new THREE.Color(0x000000);
@@ -1069,11 +1075,11 @@ function czUpdate(dt) {
   for (let i = 0; i < cz.n; i++) {
     let s = 0;
     if (cz.mode === 'adapt') s = -cz.dir;                              // 靠近：视差减小
-    else s = cz.sig[i] ? -Math.sign(cz.coh) : (Math.random() < 0.5 ? -1 : 1); // 测试：信号点一致运动，噪声点随机游走
+    else s = cz.sig[i] ? -Math.sign(cz.coh) : cz.ndir[i]; // 测试：信号点一致运动；噪声点各自随机一个固定方向（v2.10，以前每帧随机游走，看起来只是在闪）
     cz.d[i] += s * step;
     if (cz.d[i] > dmax) { cz.d[i] -= 2 * dmax; czPlace(i); }            // 走出体积：绕到另一端并随机换位置
     else if (cz.d[i] < -dmax) { cz.d[i] += 2 * dmax; czPlace(i); }
-    if (cz.mode === 'test') { cz.age[i] += dt; if (cz.age[i] >= cz.life[i]) { cz.age[i] -= cz.life[i]; czPlace(i); cz.d[i] = czRandomDisp(); } }
+    if (cz.mode === 'test') { cz.age[i] += dt; if (cz.age[i] >= cz.life[i]) { cz.age[i] -= cz.life[i]; czPlace(i); cz.d[i] = czRandomDisp(); cz.ndir[i] = Math.random() < 0.5 ? -1 : 1; } }
     const h = cz.d[i] * D / 2; // 每只眼在注视平面上的水平偏移
     _czm.compose(_czp.set(cz.x[i] - h, cz.y[i], 0), _czq, _czs); cz.L.setMatrixAt(i, _czm);
     _czm.compose(_czp.set(cz.x[i] + h, cz.y[i], 0), _czq, _czs); cz.R.setMatrixAt(i, _czm);
