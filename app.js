@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.10.0';
+const VERSION = '2.10.1';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -122,19 +122,23 @@ const SCHEMA = [
   ['mtLabels', ['显示阶段文字', 'Show phase labels', 'Afficher le nom des phases'], true, 'bool', ['在点区域上方', 'Above the dot field', 'Au-dessus du champ de points'], G7],
 ];
 const DEFAULTS = Object.fromEntries(SCHEMA.map(s => [s[0], s[2]]));
-const LS_KEY = 'preadapt_params_v4';  // 删除的参数在旧缓存里会被忽略
+const LS_KEY = 'preadapt_params_v5';  // v2.10.1：只保存和默认值不同的参数，以后改默认值会直接生效
+const LS_OLD = 'preadapt_params_v4';  // 旧版保存的是全部参数（会把新默认值盖掉），迁移时只保留被试 / 条件这类字段
 let P = loadParams();
 
 function loadParams() {
   try {
-    const st = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
-    // v2.10 迁移：旧版保存的 Czuba 速度 0.6 自动改成新默认 2（只做一次，之后手动改的值保留）
-    if (!localStorage.getItem('preadapt_mig_2_10')) { if (st.czSpeed === 0.6) st.czSpeed = DEFAULTS.czSpeed; localStorage.setItem('preadapt_mig_2_10', '1'); localStorage.setItem(LS_KEY, JSON.stringify({ ...DEFAULTS, ...st })); }
+    let st = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (!st) { // 第一次用 v2.10.1：从旧存档只迁移这些字段，其余全部回到当前默认值
+      const old = JSON.parse(localStorage.getItem(LS_OLD) || '{}'); st = {};
+      for (const k of ['pid', 'session', 'cond', 'mtBlock']) if (k in old) st[k] = old[k];
+      localStorage.setItem(LS_KEY, JSON.stringify(st));
+    }
     return { ...DEFAULTS, ...st };
-  }
-  catch { return { ...DEFAULTS }; }
+  } catch { return { ...DEFAULTS }; }
 }
-function saveParams() { try { localStorage.setItem(LS_KEY, JSON.stringify(P)); } catch {} }
+function saveParams() { try { localStorage.setItem(LS_KEY, JSON.stringify(Object.fromEntries(Object.entries(P).filter(([k, v]) => !(k in DEFAULTS) || DEFAULTS[k] !== v)))); } catch {} }
+function markChanged(inp, key) { inp.closest('.row')?.classList.toggle('changed', P[key] !== DEFAULTS[key]); }
 
 function buildForm() {
   const grid = document.getElementById('paramGrid');
@@ -164,9 +168,9 @@ function buildForm() {
         else if (type === 'int') P[key] = parseInt(inp.value, 10) || 0;
         else if (type === 'num') P[key] = parseFloat(inp.value) || 0;
         else P[key] = inp.value;
-        saveParams(); updateStatus();
+        saveParams(); updateStatus(); markChanged(inp, key);
       });
-      row.appendChild(lab); row.appendChild(inp); card.appendChild(row);
+      row.appendChild(lab); row.appendChild(inp); card.appendChild(row); markChanged(inp, key);
     }
     grid.appendChild(card);
   }
@@ -1137,6 +1141,7 @@ async function mtTrial(dir, coh, idx, total, tag) { // 一个 trial：top-up →
   const lab = t => P.mtLabels ? t : '';
   const rec = { coherence: coh };
   if (dir !== 0) { czStart('adapt', { dir }); czCue('adapt', lab(`${L3('适应', 'Adapt', 'Adaptation')}   ${tag}${idx}/${total}`)); }
+  else if (tag) { czStart('adapt', { dir: 0 }); czCue('adapt', lab(`${tag}${idx}/${total}`)); } // 练习：显示静止的点（和正式 trial 一样先看到点，但不产生适应）
   else { czStart('fix'); czCue('fix', lab(`${L3('准备', 'Get ready', 'Préparez-vous')}   ${tag}${idx}/${total}`)); }
   setPhase(tag ? 'mt_practice_topup' : 'mt_topup'); rec.t_topup = nowS().toFixed(4);
   await waitSec(P.mtTopUp); if (state.aborted) return null;
