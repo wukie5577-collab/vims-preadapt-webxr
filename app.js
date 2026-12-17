@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.12.0';
+const VERSION = '2.12.1';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -115,7 +115,7 @@ const SCHEMA = [
   ['mtTopUp', ['Top-up 适应 (s)', 'Top-up adaptation (s)', 'Adaptation de rappel (s)'], 5, 'num', ['Czuba 用 4 s', 'Czuba used 4 s', 'Czuba : 4 s'], G7],
   ['mtISI', ['间隔 (s)', 'Interstimulus interval (s)', 'Intervalle inter-stimulus (s)'], 1.25, 'num', '', G7],
   ['mtTestDur', ['测试刺激时长 (s)', 'Test duration (s)', 'Durée du test (s)'], 1, 'num', '', G7],
-  ['mtLife', ['测试点寿命 (s)', 'Test dot lifetime (s)', 'Durée de vie des points test (s)'], 1, 'num', ['≥ 测试时长 = 测试中不重生（v2.11 默认 1；旧版 0.25 看起来在闪）', '≥ test duration = no respawn during the test (default 1 since v2.11)', '≥ durée du test = pas de réapparition (1 par défaut depuis v2.11)'], G7],
+  ['mtLife', ['测试点寿命 (s)', 'Test dot lifetime (s)', 'Durée de vie des points test (s)'], 1, 'num', ['v2.12.1 起至少等于测试时长（测试中途不重生）', 'At least the test duration since v2.12.1 (no respawn during the test)', 'Au moins la durée du test depuis v2.12.1'], G7],
   ['mtCoh', ['精细版：一致性水平 (%)', 'Advanced: coherence levels (%)', 'Avancé : niveaux de cohérence (%)'], '5,20,50,80,95', 'text', ['靠近和远离各一组', 'Each used toward and away', 'Chacun en rapprochement et en éloignement'], G7],
   ['mtReps', ['精细版：每个水平重复次数', 'Advanced: repetitions per level', 'Avancé : répétitions par niveau'], 8, 'int', ['Czuba 用 12–24', 'Czuba used 12–24', 'Czuba : 12–24'], G7],
   ['mtUnsure', ['精细版：允许“无法确定”', 'Advanced: allow “unsure”', 'Avancé : autoriser « incertain »'], true, 'bool', ['简单版总是二选一。拟合时记 0.5；不勾选 = Czuba 的二选一', 'Scored 0.5; unchecked = Czuba’s 2AFC', 'Compté 0,5 ; décoché = choix forcé de Czuba'], G7],
@@ -1037,8 +1037,8 @@ function czTestDir(i) { return cz.sig[i] ? -Math.sign(cz.coh) : (P.mtNoise === '
 function czTestDisp(i) {
   const dmax = P.czDisp * ARCMIN, s = czTestDir(i);
   if (s === 0) return czRandomDisp();
-  const travel = 2 * P.czSpeed * D2R * Math.min(P.mtLife, P.mtTestDur);
-  if (travel >= 2 * dmax) return czRandomDisp();
+  const travel = 2 * P.czSpeed * D2R * P.mtTestDur;
+  if (travel >= 2 * dmax) return s > 0 ? -dmax : dmax; // 测试太长、走不完：从范围一端出发，尽量晚跳回
   const lo = s > 0 ? -dmax : -dmax + travel, hi = s > 0 ? dmax - travel : dmax;
   return lo + Math.random() * (hi - lo);
 }
@@ -1051,7 +1051,7 @@ function czStart(mode, opt = {}) {
     cz.sig[i] = i < nSig ? 1 : 0;
     cz.ndir[i] = Math.random() < 0.5 ? -1 : 1;
     czPlace(i); cz.d[i] = mode === 'test' ? czTestDisp(i) : czRandomDisp();
-    cz.life[i] = mode === 'test' ? P.mtLife : Infinity;
+    cz.life[i] = mode === 'test' ? Math.max(P.mtLife, P.mtTestDur + 0.5) : Infinity; // v2.12.1：寿命至少盖过整个测试，测试中途不重生
     cz.age[i] = 0; // v2.11：测试开始时所有点都是新的，寿命 ≥ 测试时长时整个测试中不重生
   }
   cz.L.visible = cz.R.visible = mode !== 'fix';
