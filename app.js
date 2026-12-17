@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.8.1';
+const VERSION = '2.9.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -243,9 +243,13 @@ function buildSSQ(id) {
   const out = document.createElement('div'); out.className = 'ssqscore'; out.id = id + '_score';
   box.appendChild(out);
   const clr = document.createElement('button'); clr.className = 'sec ssqclear'; clr.type = 'button';
-  clr.onclick = () => { box.querySelectorAll('input[type=radio]').forEach(r => r.checked = false); delete ssqTime[id]; out.textContent = fmtSSQ(readSSQ(id)); };
+  clr.onclick = () => clearSSQ(id);
   box.appendChild(clr);
-  box.addEventListener('change', () => { ssqTime[id] = new Date().toISOString(); out.textContent = fmtSSQ(readSSQ(id)); });
+  // v2.8.2：用 click 而不是 change 记录填写时间。表单不会自动清空，被试重新点了和上次相同的选项时 change 不触发，
+  // 以前因此填写时间停在旧值上，看起来像没填。
+  const touched = () => { ssqTime[id] = new Date().toISOString(); out.textContent = fmtSSQ(readSSQ(id)); if (id === 'ssqPost') attachPostSSQSoon(); };
+  box.addEventListener('click', e => { if (e.target.type === 'radio') touched(); });
+  box.addEventListener('change', touched);
   applySSQLang(id);
 }
 function applySSQLang(id) { // 只换文字，已选的答案保留
@@ -280,15 +284,175 @@ function readSSQ(id) {
   return { items, answered, complete: answered === SSQ_ITEMS.length, filledUtc: ssqTime[id] || '', language: ssqLang,
     N_raw: n, O_raw: o, D_raw: d, N: +(n * 9.54).toFixed(2), O: +(o * 7.58).toFixed(2), D: +(d * 13.92).toFixed(2), TS: +((n + o + d) * 3.74).toFixed(2) };
 }
+function clearSSQ(id) {
+  document.querySelectorAll(`#${id} input[type=radio]`).forEach(r => r.checked = false); delete ssqTime[id];
+  const out = document.getElementById(id + '_score'); if (out) out.textContent = fmtSSQ(readSSQ(id));
+}
+// v2.9：每个条件结束时，全部数据（含开始时的前测快照）自动存进本机数据库（IndexedDB）；之后填的后测自动并入这条记录。
+// 前测表在条件结束后清空，后测表在下一个条件开始时清空，所以每个条件都必须重新填，不会再沿用上一次的答案。
+function checkBeforeSession() { // 开始新条件前：前测要填完；上一个条件的后测要已经填好
+  const msgs = [];
+  if (!readSSQ('ssqPre').complete) msgs.push(L3('· SSQ 前测还没填完（每个条件开始前都要重新填）。', '· The pre-SSQ is not complete (fill it again before every condition).', '· Le SSQ pré n’est pas complet (à remplir avant chaque condition).'));
+  if (lastFlight && !lastFlight.ssqPost?.complete) msgs.push(L3(`· 上一个条件（${condName(lastFlight.condition)}）的 SSQ 后测还没填完。开始后后测表会被清空，那一份后测就没有了。`,
+    `· The post-SSQ of the previous condition (${condName(lastFlight.condition)}) is not complete. Starting clears the post form, so it would be missing.`,
+    `· Le SSQ post de la condition précédente (${condName(lastFlight.condition)}) n’est pas complet. Commencer efface ce formulaire.`));
+  if (msgs.length && !confirm(msgs.join('\n') + '\n\n' + L3('仍然开始吗？', 'Start anyway?', 'Commencer quand même ?'))) return false;
+  clearSSQ('ssqPost'); lastFlight = null; return true;
+}
+function warnPostSSQ() { // 下载前：本条件结束后有没有填完后测
+  if (log.meta.kind === 'mae_test' || !log.meta.endUtc) return true;
+  const s = readSSQ('ssqPost');
+  if (s.complete && s.filledUtc > log.meta.endUtc) return true;
+  return confirm(L3('本条件的 SSQ 后测还没填完。\n不用担心：填完后会自动存进本机数据库，之后用“下载本被试全部数据 (zip)”也能拿到。\n\n仍然现在下载吗？',
+    'The post-SSQ for this condition is not complete.\nIt is saved automatically to this browser once filled, and included in “Download all data (zip)”.\n\nDownload anyway?',
+    'Le SSQ post de cette condition n’est pas complet.\nIl sera enregistré automatiquement une fois rempli et inclus dans « Tout télécharger (zip) ».\n\nTélécharger quand même ?'));
+}
+
+// ------------------------------------------------------------------ 本机数据库（IndexedDB）
+const DB = (() => {
+  let dbp = null;
+  const open = () => dbp ||= new Promise((res, rej) => {
+    const r = indexedDB.open('preadapt_data', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('records', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  const run = async (mode, fn) => { const db = await open(); return new Promise((res, rej) => {
+    const t = db.transaction('records', mode); const q = fn(t.objectStore('records')); let out;
+    if (q) q.onsuccess = () => { out = q.result; };
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  }); };
+  return { put: r => run('readwrite', s => s.put(r)), get: id => run('readonly', s => s.get(id)), all: () => run('readonly', s => s.getAll()), del: id => run('readwrite', s => s.delete(id)) };
+})();
+try { navigator.storage?.persist?.(); } catch {}
+let lastFlight = null; // 最近结束的飞行条件记录（后测会并入它）
+let lastSaved = null;  // 最近存好的记录（任何类型）
+// 页面刷新后：如果最近一个条件的后测还没填完，后测仍然并入它
+DB.all().then(rs => { const f = rs.filter(r => r.kind === 'flight').sort((a, b) => (a.startUtc < b.startUtc ? -1 : 1)).pop(); if (f && !f.ssqPost?.complete && !lastFlight) lastFlight = f; }).catch(() => {});
+const clone = o => JSON.parse(JSON.stringify(o ?? null));
+async function saveRecord() { // 条件 / 后效测试组结束时调用
+  const kind = log.meta.kind === 'mae_test' ? 'mae_test' : 'flight';
+  const rec = { id: fileBase(), kind, participant: log.meta.participant ?? P.pid, session: log.meta.session ?? P.session, condition: log.meta.condition, startUtc: log.meta.startUtc, endUtc: log.meta.endUtc,
+    savedUtc: new Date().toISOString(), version: VERSION, meta: clone(log.meta), params: clone(log.meta.params || P), trials: clone(log.trials), events: clone(log.events), frames: log.frames.slice(),
+    mae: clone(log.mae), maeTest: clone(log.maeTest || []), ssqPre: kind === 'flight' ? clone(log.meta.ssqPre) : null, ssqPost: null };
+  try { await DB.put(rec); } catch (e) { console.error('DB save failed', e); alert(L3('本机保存失败，请马上用下面的按钮下载数据！', 'Saving to this browser failed: download the data now with the buttons below!', 'Échec de l’enregistrement local : téléchargez les données maintenant !') + '\n' + e); }
+  lastSaved = rec;
+  if (kind === 'flight') { lastFlight = rec; clearSSQ('ssqPre'); } // 前测已存快照；清空，逼下一个条件重新填
+  refreshSaved();
+  return rec;
+}
+let postTimer = null;
+function attachPostSSQSoon() { clearTimeout(postTimer); postTimer = setTimeout(attachPostSSQ, 800); }
+async function attachPostSSQ() { // 后测并入最近结束的条件
+  if (!lastFlight || state.running) return;
+  const s = readSSQ('ssqPost'); if (!s.filledUtc || s.filledUtc < lastFlight.endUtc) return;
+  lastFlight.ssqPost = s; lastFlight.meta.ssqPost = s; lastFlight.savedUtc = new Date().toISOString();
+  if (log.meta.startUtc === lastFlight.startUtc) log.meta.ssqPost = s;
+  try { await DB.put(lastFlight); } catch (e) { console.error(e); }
+  if (s.complete) uploadRecord(lastFlight, ['ssq.csv', 'session.json']);
+  refreshSaved();
+}
+function ssqRowsOf(rec) {
+  return [['pre', rec.ssqPre], ['post', rec.ssqPost]].map(([tp, s]) => {
+    s = s || { items: Array(16).fill(null), answered: 0, filledUtc: '', language: '' };
+    const row = { participant: rec.participant, session: rec.session, condition: rec.condition, condition_start_utc: rec.startUtc, condition_end_utc: rec.endUtc, timepoint: tp, ssq_language: s.language, filled_utc: s.filledUtc, answered: s.answered };
+    SSQ_ITEMS.forEach(({ en }, i) => { row[`Q${i + 1}_${en.replace(/\*/g, '').replace(/[^A-Za-z]+/g, '_').replace(/_+$/, '')}`] = s.items[i] ?? ''; });
+    Object.assign(row, { N_raw: s.N_raw ?? '', O_raw: s.O_raw ?? '', D_raw: s.D_raw ?? '', N: s.N ?? '', O: s.O ?? '', D: s.D ?? '', TS: s.TS ?? '' });
+    return row;
+  });
+}
+function paramRowsOf(params) { return SCHEMA.map(([key, label, def, type, help, group]) => ({ group: tr(group), key, label: tr(label), value: params[key], default: def, note: tr(help) })); }
+function recordFiles(rec) { // 一条记录 → 各个文件（空的不要）
+  const f = {};
+  if (rec.kind === 'flight') { f['trials.csv'] = toCSV(rec.trials); f['ssq.csv'] = '\ufeff' + toCSV(ssqRowsOf(rec)); }
+  else f['mae_test.csv'] = toCSV(rec.maeTest);
+  if (rec.mae?.length) f['mae.csv'] = toCSV(rec.mae);
+  f['events.csv'] = toCSV(rec.events);
+  f['frames.csv'] = FRAME_HEADER + '\n' + rec.frames.join('\n') + '\n';
+  f['params.csv'] = '\ufeff' + toCSV(paramRowsOf(rec.params));
+  f['session.json'] = JSON.stringify(rec.meta, null, 2);
+  return f;
+}
+async function uploadRecord(rec, only) { // 接了 server.py 时同步保存到电脑 data/
+  let ok = 0;
+  for (const [suffix, text] of Object.entries(recordFiles(rec))) {
+    if (only && !only.includes(suffix)) continue;
+    try { const r = await fetch('save?name=' + encodeURIComponent(rec.id + '_' + suffix), { method: 'POST', body: text }); if (r.ok) ok++; } catch {}
+  }
+  return ok;
+}
+const recLabel = r => r.kind === 'flight' ? condName(r.condition) : blockName(String(r.condition).replace('MAEtest-', '')) + ' (MAE)';
+function overviewRows(recs) {
+  return recs.map((r, i) => ({ order: i + 1, kind: r.kind, condition: r.condition, session: r.session, start_utc: r.startUtc, end_utc: r.endUtc,
+    trials_completed: r.meta.trialsCompleted ?? '', aborted: r.meta.aborted ? 1 : 0,
+    ssq_pre_complete: r.kind === 'flight' ? (r.ssqPre?.complete ? 1 : 0) : '', ssq_pre_TS: r.ssqPre?.TS ?? '',
+    ssq_post_complete: r.kind === 'flight' ? (r.ssqPost?.complete ? 1 : 0) : '', ssq_post_TS: r.ssqPost?.TS ?? '', ssq_post_filled_utc: r.ssqPost?.filledUtc ?? '',
+    fms: r.kind === 'flight' ? r.trials.map(t => t.fms).join(' ') : '',
+    mae_p_toward: r.meta.simple ? r.meta.simple.p_toward : '', frames: r.frames.length, app_version: r.version }));
+}
+async function participantRecords(pid) { return (await DB.all()).filter(r => r.participant === pid).sort((a, b) => (a.startUtc < b.startUtc ? -1 : 1)); }
+async function downloadAllZip() {
+  const pid = P.pid, recs = await participantRecords(pid);
+  if (!recs.length) { alert(L3(`本机没有被试 ${pid} 的数据。`, `No data for participant ${pid} in this browser.`, `Aucune donnée pour ${pid} dans ce navigateur.`)); return; }
+  const files = [];
+  for (const r of recs) for (const [suffix, text] of Object.entries(recordFiles(r))) files.push({ name: `${pid}/${r.id}/${r.id}_${suffix}`, data: text });
+  const flights = recs.filter(r => r.kind === 'flight'), maes = recs.filter(r => r.kind === 'mae_test');
+  files.push({ name: `${pid}/${pid}_overview.csv`, data: '\ufeff' + toCSV(overviewRows(recs)) });
+  if (flights.length) {
+    files.push({ name: `${pid}/${pid}_ssq_all.csv`, data: '\ufeff' + toCSV(flights.flatMap(ssqRowsOf)) });
+    files.push({ name: `${pid}/${pid}_fms_all.csv`, data: toCSV(flights.flatMap(r => r.trials)) });
+  }
+  if (maes.length) files.push({ name: `${pid}/${pid}_mae_test_all.csv`, data: toCSV(maes.flatMap(r => r.maeTest)) });
+  const ms = mtLoad().filter(r => r.participant === pid); if (ms.length) files.push({ name: `${pid}/${pid}_mae_summary.csv`, data: toCSV(ms) });
+  downloadBlob(`${pid}_all_${new Date().toISOString().replace(/[:.]/g, '-')}.zip`, makeZip(files));
+}
+async function refreshSaved() {
+  const el = document.getElementById('savedList'); if (!el) return;
+  let recs = []; try { recs = await participantRecords(P.pid); } catch { el.textContent = L3('（浏览器不支持本机数据库）', '(local database unavailable)', '(base locale indisponible)'); return; }
+  if (!recs.length) { el.textContent = L3(`本机还没有被试 ${P.pid} 的数据。`, `No data saved yet for participant ${P.pid}.`, `Aucune donnée pour ${P.pid}.`); return; }
+  const t = u => u ? new Date(u).toLocaleTimeString() : '';
+  el.textContent = recs.map((r, i) => {
+    let line = `${i + 1}. ${t(r.startUtc)}  ${recLabel(r)}  S${r.session}  ${L3('trial', 'trials', 'essais')}: ${r.meta.trialsCompleted ?? 0}`;
+    if (r.kind === 'flight') line += `   SSQ ${L3('前测', 'pre', 'pré')} ${r.ssqPre?.complete ? '✓ TS=' + r.ssqPre.TS : '✗'}   ${L3('后测', 'post', 'post')} ${r.ssqPost?.complete ? '✓ TS=' + r.ssqPost.TS : '✗ ' + L3('未填', 'missing', 'manquant')}`;
+    else if (r.meta.simple) line += `   ${L3('靠近', 'toward', 'rapproch.')} ${r.meta.simple.n_toward}/${r.meta.simple.n}`;
+    return line;
+  }).join('\n');
+}
+
+// ------------------------------------------------------------------ zip（不压缩，store）
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const d = new Date(), dosT = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), dosD = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  for (const f of files) {
+    const name = enc.encode(f.name), data = typeof f.data === 'string' ? enc.encode(f.data) : f.data, crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true); lh.setUint16(10, dosT, true); lh.setUint16(12, dosD, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    parts.push(lh, name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true); ch.setUint16(12, dosT, true); ch.setUint16(14, dosD, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+    central.push(ch, name); off += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((a, p) => a + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, end], { type: 'application/zip' });
+}
+function downloadBlob(name, blob) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+}
 function fmtSSQ(s) {
   const L = SSQ_TEXT[ssqLang], sub = { en: ['Nausea', 'Oculomotor', 'Disorientation', 'Total score'], zh: ['恶心', '眼动', '定向障碍', '总分'], fr: ['Nausée', 'Oculomoteur', 'Désorientation', 'Score total'] }[ssqLang];
   return `${L.answered} ${s.answered}/16${s.complete ? '' : ` (${L.incomplete})`}\n` +
     `${sub[0]} N = ${s.N.toFixed(2)}　${sub[1]} O = ${s.O.toFixed(2)}　${sub[2]} D = ${s.D.toFixed(2)}　${sub[3]} TS = ${s.TS.toFixed(2)}`;
 }
 function ssqRows() {
+  if (lastFlight && log.meta.startUtc === lastFlight.startUtc) return ssqRowsOf(lastFlight);
   const cond = log.meta.condition || P.cond;
   return [['pre', 'ssqPre'], ['post', 'ssqPost']].map(([tp, id]) => {
-    const s = readSSQ(id);
+    const s = (tp === 'pre' && log.meta.ssqPre) ? log.meta.ssqPre : readSSQ(id); // 前测用开始时的快照
     const row = { participant: P.pid, session: P.session, condition: cond, timepoint: tp, ssq_language: ssqLang, filled_utc: s.filledUtc, answered: s.answered };
     SSQ_ITEMS.forEach(({ en }, i) => { row[`Q${i + 1}_${en.replace(/\*/g, '').replace(/[^A-Za-z]+/g, '_').replace(/_+$/, '')}`] = s.items[i] ?? ''; });
     Object.assign(row, { N_raw: s.N_raw, O_raw: s.O_raw, D_raw: s.D_raw, N: s.N, O: s.O, D: s.D, TS: s.TS });
@@ -707,15 +871,8 @@ function download(name, text, type = 'text/csv') {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
-async function uploadAll() { // 若由 server.py 提供页面，自动保存到电脑的 data/ 目录
-  log.meta.ssqPost = readSSQ('ssqPost');
-  const files = { 'mae_test.csv': toCSV(log.maeTest || []), 'ssq.csv': '\ufeff' + toCSV(ssqRows()), 'params.csv': '\ufeff' + toCSV(paramRows()), 'trials.csv': toCSV(log.trials), 'frames.csv': FRAME_HEADER + '\n' + log.frames.join('\n') + '\n', 'events.csv': toCSV(log.events), 'mae.csv': toCSV(log.mae), 'session.json': JSON.stringify(log.meta, null, 2) };
-  let ok = 0;
-  for (const [suffix, text] of Object.entries(files)) {
-    if (!text) continue;
-    try { const r = await fetch('save?name=' + encodeURIComponent(fileBase() + '_' + suffix), { method: 'POST', body: text }); if (r.ok) ok++; } catch {}
-  }
-  return ok;
+async function uploadAll() { // 若由 server.py 提供页面，自动保存到电脑的 data/ 目录（v2.9：上传刚存好的那条记录，后测填完会再传一次）
+  return lastSaved ? uploadRecord(lastSaved) : 0;
 }
 
 // ------------------------------------------------------------------ 帧循环 / 等待
@@ -1075,6 +1232,7 @@ async function runMaeTest() {
   log.meta.unsureByCoherence = Object.fromEntries([...new Set(done.map(t => t.coherence))].sort((a, b) => a - b).map(c => [c, done.filter(t => t.coherence === c && t.response === 'unsure').length]));
   if (fit) { const all = mtLoad(); all.push({ participant: P.pid, session: P.session, block, n: done.length, n_unsure: nUnsure, pse: +fit.pse.toFixed(4), beta: +fit.beta.toFixed(3), pse_excl_unsure: fitEx ? +fitEx.pse.toFixed(4) : '', utc: log.meta.endUtc }); mtSave(all); }
   logEvent('mae_test_end', state.aborted ? 'aborted' : 'completed');
+  await saveRecord();
   state.aborted = false; setPhase('mt_end');
   const pseTxt = fit ? `PSE = ${(fit.pse * 100).toFixed(1)}%` : 'PSE: –';
   if (state.desktop || renderer.xr.isPresenting) await waitConfirm([L3('后效测试结束，谢谢！', 'MAE test finished. Thank you!', 'Test terminé. Merci !'),
@@ -1103,6 +1261,7 @@ async function finishSimple(block) {
   log.meta.simple = { coherence: (+P.mtSimpleCoh || 0) / 100, n, n_toward: k, p_toward: n ? k / n : null, p_binom_vs_50: pB };
   if (n) { const all = mtLoad(); all.push({ participant: P.pid, session: P.session, block, mode: 'simple', coherence: (+P.mtSimpleCoh || 0) / 100, n, n_toward: k, p_toward: +(k / n).toFixed(4), p_binom_vs_50: +pB.toFixed(4), utc: log.meta.endUtc }); mtSave(all); }
   logEvent('mae_test_end', state.aborted ? 'aborted' : 'completed');
+  await saveRecord();
   state.aborted = false; setPhase('mt_end');
   if (state.desktop || renderer.xr.isPresenting) await waitConfirm([L3('后效测试结束，谢谢！', 'MAE test finished. Thank you!', 'Test terminé. Merci !'),
     L3(`回答“靠近”：${k} / ${n}`, `“Toward” answers: ${k} / ${n}`, `Réponses « rapprochement » : ${k} / ${n}`)]);
@@ -1295,6 +1454,7 @@ async function runSession() {
   log.meta.aborted = state.aborted; log.meta.abortReason = state.abortReason;
   log.meta.lastFms = lastFms;
   logEvent('session_end', state.aborted ? 'aborted' : stopped ? 'stop_rule' : 'completed');
+  await saveRecord();
   state.aborted = false;
   if (state.desktop || renderer.xr.isPresenting) await waitConfirm([L3('实验结束，谢谢！', 'Session finished. Thank you!', 'Session terminée. Merci !'),
     L3('请摘下头显（扣扳机 / Enter 返回）', 'Please remove the headset (trigger / Enter to return)', 'Veuillez retirer le casque (gâchette / Entrée pour revenir)')]);
@@ -1344,15 +1504,18 @@ document.getElementById('dlEvents').onclick = () => download(fileBase() + '_even
 function stampBase() { return log.meta.startUtc ? fileBase() : `${P.pid}_S${P.session}_${P.cond}_${new Date().toISOString().replace(/[:.]/g, '-')}`; }
 document.getElementById('dlMaeTest').onclick = () => download(stampBase() + '_mae_test.csv', toCSV(log.maeTest || []));
 document.getElementById('dlMaeSummary').onclick = () => download(`${P.pid}_mae_summary.csv`, toCSV(mtLoad().filter(r => r.participant === P.pid)));
-document.getElementById('dlSSQ').onclick = () => download(stampBase() + '_ssq.csv', '\ufeff' + toCSV(ssqRows()));
+document.getElementById('dlSSQ').onclick = () => warnPostSSQ() && download(stampBase() + '_ssq.csv', '\ufeff' + toCSV(ssqRows()));
 document.getElementById('dlParams').onclick = () => download(stampBase() + '_params.csv', '\ufeff' + toCSV(paramRows()));
 document.getElementById('dlParamsJson').onclick = () => download(stampBase() + '_params.json', JSON.stringify({ version: VERSION, savedUtc: new Date().toISOString(), params: P }, null, 2), 'application/json');
 document.getElementById('dlAll').onclick = () => {
+  if (!warnPostSSQ()) return;
   log.meta.ssqPost = readSSQ('ssqPost');
   download(stampBase() + '_all.json', JSON.stringify({ version: VERSION, exportedUtc: new Date().toISOString(), participant: P.pid, session: P.session, condition: log.meta.condition || P.cond,
-    params: P, ssq: { pre: readSSQ('ssqPre'), post: readSSQ('ssqPost') }, session_meta: log.meta, trials: log.trials, events: log.events, mae: log.mae }, null, 2), 'application/json');
+    params: P, ssq: { pre: log.meta.ssqPre || readSSQ('ssqPre'), post: readSSQ('ssqPost') }, session_meta: log.meta, trials: log.trials, events: log.events, mae: log.mae }, null, 2), 'application/json');
 };
+document.getElementById('dlZip').onclick = () => downloadAllZip().catch(e => alert('zip: ' + e));
 document.getElementById('dlMeta').onclick = async () => {
+  if (!warnPostSSQ()) return;
   log.meta.ssqPost = readSSQ('ssqPost');
   download(fileBase() + '_session.json', JSON.stringify(log.meta, null, 2), 'application/json');
   try { await fetch('save?name=' + encodeURIComponent(fileBase() + '_session.json'), { method: 'POST', body: JSON.stringify(log.meta, null, 2) }); } catch {}
@@ -1362,6 +1525,7 @@ document.getElementById('dlMeta').onclick = async () => {
 const statusEl = document.getElementById('status');
 let xrSupported = false;
 function updateStatus() {
+  refreshSaved();
   const c = activeCondition();
   statusEl.textContent = (xrSupported ? L3('✓ 支持 WebXR，可以进入 VR。', '✓ WebXR supported: ready to enter VR.', '✓ WebXR pris en charge : prêt pour la RV.') :
       L3('✗ 暂未检测到 immersive-vr（Quest：请用 Quest 浏览器通过 https 或 localhost 打开；PC 头显：先启动 SteamVR 并确认头显已识别，页面会自动重新检测，也可以直接点「进入 VR」试试）。可以先用桌面测试。', '✗ This browser does not support immersive-vr (open the page in the Quest browser over https or localhost). The desktop test is available.',
@@ -1393,8 +1557,8 @@ async function enterDesktop(fn) {
   fn();
 }
 
-document.getElementById('btnVR').onclick = () => enterVR(runSession).catch(e => { statusEl.textContent = L3('进入 VR 失败：', 'Failed to enter VR: ', 'Impossible d’entrer en RV : ') + e.message; });
-document.getElementById('btnDesk').onclick = () => enterDesktop(runSession);
+document.getElementById('btnVR').onclick = () => checkBeforeSession() && enterVR(runSession).catch(e => { statusEl.textContent = L3('进入 VR 失败：', 'Failed to enter VR: ', 'Impossible d’entrer en RV : ') + e.message; });
+document.getElementById('btnDesk').onclick = () => checkBeforeSession() && enterDesktop(runSession);
 document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(runPreview) : enterDesktop(runPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 document.getElementById('btnMae').onclick = () => (initAudio(), 0) || (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
@@ -1426,6 +1590,10 @@ const UI = {
   dlIntro: ['随时可下载。SSQ 文件含前测、后测每题原始分和 N/O/D/TS 计分；参数文件含当前全部实验参数。',
             'Available at any time. The SSQ file contains raw item scores and N/O/D/TS for pre and post; the parameter file contains all current settings.',
             'Disponible à tout moment. Le fichier SSQ contient les scores bruts par item et N/O/D/TS avant et après ; le fichier de paramètres contient tous les réglages actuels.'],
+  savedIntro: ['本机已保存（每个条件 / 每组后效测试结束时自动保存全部数据；SSQ 后测填完自动并入对应条件；刷新页面也不会丢）。被试 ID 改了，这里就显示那个被试的。',
+               'Saved in this browser (all data are saved automatically when each condition / MAE block ends; the post-SSQ is attached to its condition when filled; survives page reloads). Shows the participant ID currently entered.',
+               'Enregistré dans ce navigateur (sauvegarde automatique à la fin de chaque condition / bloc ; le SSQ post est rattaché à sa condition ; survit au rechargement). Affiche le participant saisi.'],
+  dlZip: ['下载本被试全部数据 (zip)', 'Download all data for this participant (zip)', 'Tout télécharger pour ce participant (zip)'],
   dlSSQ: ['下载 SSQ 数据 (.csv)', 'Download SSQ data (.csv)', 'Télécharger les données SSQ (.csv)'],
   dlParams: ['下载参数设置 (.csv)', 'Download parameters (.csv)', 'Télécharger les paramètres (.csv)'],
   dlParamsJson: ['下载参数设置 (.json)', 'Download parameters (.json)', 'Télécharger les paramètres (.json)'],
