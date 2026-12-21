@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.15.0';
+const VERSION = '2.16.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -78,6 +78,7 @@ const SCHEMA = [
   ['jitPos', ['镜头抖动位置 (m)', 'Camera jitter, position (m)', 'Tremblement de caméra, position (m)'], 0.02, 'num', '', G4],
   ['jitRot', ['镜头抖动角度 (°)', 'Camera jitter, rotation (°)', 'Tremblement de caméra, rotation (°)'], 0.8, 'num', '', G4],
   ['jitF', ['抖动基频 (Hz)', 'Jitter base frequency (Hz)', 'Fréquence de base du tremblement (Hz)'], 6, 'num', '', G4],
+  ['flightFix', ['飞行时显示中央注视点', 'Central fixation during the flight', 'Point de fixation central pendant le vol'], false, 'bool', ['头部锁定，和 Czuba 适应的注视点在同一位置，让隧道落在被适应的那片环形视野上', 'Head-locked, same place as the Czuba fixation, so the tunnel falls on the adapted annulus', 'Fixé à la tête, comme la fixation Czuba'], G4],
   ['rampIn', ['振荡淡入 (s)', 'Oscillation ramp-in (s)', 'Montée progressive des oscillations (s)'], 0.2, 'num', ['0 = 突然开始', '0 = abrupt onset', '0 = début brusque'], G4],
 
   ['tunnelR', ['隧道半径 (m)', 'Tunnel radius (m)', 'Rayon du tunnel (m)'], 3, 'num', ['越窄光流越强', 'Narrower = stronger optic flow', 'Plus étroit = flux optique plus fort'], G5],
@@ -713,6 +714,35 @@ function updateDots(dt, frameNo) {
   dots.gateOn = (frameNo % gateN) === 0;
   dots.mesh.visible = dots.gateOn;
   dots.t += dt;
+}
+
+// ------------------------------------------------------------------ v2.16 隧道 ↔ Czuba 速度匹配
+// Czuba 适应只有双眼线索：两眼点反向水平运动，视差变化率 = 2 × 单眼速度。
+// 隧道里同一片视野（Czuba 环形 czEccMin–czEccMax）的墙面点，靠近时也有视差变化；把它的视差变化率 / 2 当作“等效单眼速度”，和 czSpeed 直接比较。
+// 直隧道近似（半径 R，速度 v，瞳距 0.063 m），按视野面积均匀取样，返回中位数（°/s）。随 v 线性变化。
+function tunnelEquivSpeed(R = P.tunnelR, v = P.speed, eMin = P.czEccMin, eMax = P.czEccMax) {
+  const I = 0.063, out = [], N = 60, dt = 1e-3;
+  const cMin = Math.cos(eMax * D2R), cMax = Math.cos(eMin * D2R);
+  for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {
+    const ct = cMin + (cMax - cMin) * (a + 0.5) / N, th = Math.acos(ct), ph = TAU * (b + 0.5) / N;
+    const t = R / Math.sin(th), X = Math.sin(th) * Math.cos(ph) * t, Z = ct * t;
+    const disp = z => Math.atan((X + I / 2) / z) - Math.atan((X - I / 2) / z);
+    out.push(Math.abs(disp(Z - v * dt) - disp(Z)) / dt / 2 / D2R);
+  }
+  out.sort((x, y) => x - y);
+  return out[out.length >> 1];
+}
+function speedToMatchCzuba(R = P.tunnelR) { return P.czSpeed / Math.max(1e-6, tunnelEquivSpeed(R, 1)); }
+
+// 飞行时的中央注视点（头部锁定，v2.16）
+const flightFixMark = new THREE.Group();
+{
+  const mat = new THREE.MeshBasicMaterial({ color: 0xff3030, fog: false, depthTest: false });
+  const back = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false, depthTest: false });
+  const parts = [[1.3, 0.45, back, 998], [0.45, 1.3, back, 998], [1, 0.2, mat, 999], [0.2, 1, mat, 999]]; // 黑边 + 红十字，在黑白棋盘上都看得见
+  for (const [w, h, m, ro] of parts) { const me = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); me.renderOrder = ro; flightFixMark.add(me); }
+  flightFixMark.position.set(0, 0, -5); flightFixMark.scale.setScalar(2 * 5 * Math.tan(0.5 * D2R)); // 1°
+  flightFixMark.visible = false; camera.add(flightFixMark);
 }
 
 // ------------------------------------------------------------------ 全视野光流 dots（v2.15）
@@ -1413,10 +1443,10 @@ async function runAdapter(cond, dur = P.adaptDur) {
 
 async function runFlight(seg) {
   placeRigAtSegment(seg);
-  showScene(true);
+  showScene(true); flightFixMark.visible = !!P.flightFix;
   flight.active = true;
   await waitUntil(() => flight.t >= P.flightDur || state.aborted);
-  flight.active = false;
+  flight.active = false; flightFixMark.visible = false;
   showScene(false);
 }
 
@@ -1626,6 +1656,10 @@ function updateStatus() {
          '✗ Ce navigateur ne prend pas en charge immersive-vr (ouvrez la page dans le navigateur du Quest en https ou localhost). Le test sur ordinateur reste disponible.')) +
     `\n${L3('适应刺激：', 'Adapter: ', 'Stimulus d’adaptation : ')}${tr(P.adapter === 'czuba' ? ['Czuba 2011 复刻', 'Czuba 2011 replication', 'Réplication de Czuba 2011'] : ['原论文 dots', 'Paper dots', 'Points de l’article'])}` +
     `\n${L3(`本次 session 条件：${condName(c)}（被试 ${P.pid}，第 ${P.session} 次）`, `This session: ${condName(c)} (participant ${P.pid}, session ${P.session})`, `Cette session : ${condName(c)} (participant ${P.pid}, session ${P.session})`)}` +
+    (P.adapter === 'czuba' ? (() => { const e = tunnelEquivSpeed(); return '\n' + L3(
+      `速度匹配：隧道在 Czuba 环形区（${P.czEccMin}–${P.czEccMax}°）的双眼深度运动 ≈ ${e.toFixed(2)}°/s（等效单眼，中位数），Czuba 适应 = ${P.czSpeed}°/s（${(P.czSpeed / e).toFixed(1)} 倍）`,
+      `Speed match: tunnel binocular motion-in-depth in the Czuba annulus (${P.czEccMin}–${P.czEccMax}°) ≈ ${e.toFixed(2)}°/s (equivalent monocular, median); Czuba adapter = ${P.czSpeed}°/s (${(P.czSpeed / e).toFixed(1)}×)`,
+      `Vitesses : tunnel ≈ ${e.toFixed(2)}°/s (équivalent monoculaire, médiane) ; adaptation Czuba = ${P.czSpeed}°/s (${(P.czSpeed / e).toFixed(1)}×)`); })() : '') +
     (c === 'NoAdapt' ? '\n' + L3('注意：这个条件没有 dots，适应阶段只显示注视十字。想看 dots 请用「预览 dots」。', 'Note: this condition has no dots, only the fixation cross. Use “Preview dots” to see the dots.', 'Remarque : cette condition n’a pas de points, seulement la croix de fixation. Utilisez « Aperçu des points » pour voir les points.') : '');
 }
 async function prepare() { saveParams(); buildWorld(); buildDots(); buildFlow(); czBuild(); }
@@ -1657,9 +1691,12 @@ document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(run
 document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 document.getElementById('btnMae').onclick = () => (initAudio(), 0) || (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 // v2.15 增强方案：更强、更“前后向”的致晕飞行 + 与飞行匹配的全视野光流适应 + 初始长适应。数值是推测，需要 pilot 调
-const ENHANCED = { adapter: 'flow', initAdapt: 30, nTrials: 12, speed: 18, speedOscA: 0.5, speedOscF: 0.2, pulseDv: 12, pulseTimes: '1,2.5,4',
-  pulseW: 0.4, rollA: 20, yawA: 12, swayA: 0.35, tunnelR: 2.2, bend: 8, rampIn: 0 };
-document.getElementById('btnEnhanced').onclick = () => { Object.assign(P, ENHANCED); saveParams(); buildForm(); updateStatus(); };
+// v2.16：保持 Czuba 适应；隧道变窄 + Czuba 速度和隧道的双眼深度运动速度在中间相遇（czSpeed 1.5°/s，隧道速度按匹配公式算）；
+// 晕动来源偏向前后向（0.2 Hz 速度振荡 + 加减速脉冲），旋转不加大；飞行时显示中央注视点
+const ENHANCED = { adapter: 'czuba', czSpeed: 1.5, initAdapt: 30, nTrials: 12, tunnelR: 1.5, speedOscA: 0.5, speedOscF: 0.2, pulseDv: 10, pulseTimes: '1,2.5,4',
+  pulseW: 0.4, rampIn: 0, flightFix: true };
+document.getElementById('btnEnhanced').onclick = () => { Object.assign(P, ENHANCED); P.speed = +speedToMatchCzuba().toFixed(1); saveParams(); buildForm(); updateStatus(); };
+document.getElementById('btnMatch').onclick = () => { P.speed = +speedToMatchCzuba().toFixed(1); saveParams(); buildForm(); updateStatus(); };
 document.getElementById('btnReset').onclick = () => { P = { ...DEFAULTS }; saveParams(); buildForm(); updateStatus(); };
 
 // ------------------------------------------------------------------ 整页语言切换（中文 / English / Français）
@@ -1676,7 +1713,8 @@ const UI = {
   btnMae: ['后效测试', 'MAE test', 'Test de l’effet consécutif'],
   btnPreview: ['只预览 5 s 飞行', 'Preview the 5-s flight', 'Aperçu du vol de 5 s'],
   btnReset: ['恢复默认参数', 'Reset to defaults', 'Paramètres par défaut'],
-  btnEnhanced: ['应用增强方案（更晕 + 更强 MAE）', 'Apply enhanced preset (sicker + stronger MAE)', 'Appliquer le préréglage renforcé'],
+  btnEnhanced: ['应用增强方案（Czuba 适应 + 速度匹配的隧道）', 'Apply enhanced preset (Czuba adapter + speed-matched tunnel)', 'Appliquer le préréglage renforcé'],
+  btnMatch: ['隧道速度匹配 Czuba 速度', 'Match tunnel speed to Czuba speed', 'Assortir la vitesse du tunnel'],
   results: ['本次结果', 'Session results', 'Résultats de la session'],
   dlTrials: ['下载 trials.csv', 'Download trials.csv', 'Télécharger trials.csv'],
   dlFrames: ['下载 frames.csv', 'Download frames.csv', 'Télécharger frames.csv'],
