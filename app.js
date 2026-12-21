@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.16.4';
+const VERSION = '2.16.5';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -1691,8 +1691,8 @@ document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(run
 document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 document.getElementById('btnMae').onclick = () => (initAudio(), 0) || (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 // v2.16.4：增强方案只改隧道和飞行速度，实验流程（trial 数、适应时长、初始适应、注视点）全部保持默认（用户要求）。
-// 隧道 0.6 m、速度按匹配公式 ≈ 5.2 m/s，使隧道在 Czuba 环形区的双眼深度运动 = czSpeed；前后向 0.2 Hz 速度振荡 + 小加速脉冲
-const ENHANCED = { tunnelR: 0.6, speedOscA: 0.5, speedOscF: 0.2, pulseDv: 3, pulseTimes: '1,2.5,4', pulseW: 0.4, rampIn: 0,
+// 隧道 0.6 m、速度按匹配公式 ≈ 5.2 m/s，使隧道在 Czuba 环形区的双眼深度运动 = czSpeed；匀速前进（无速度振荡、无加速脉冲）
+const ENHANCED = { tunnelR: 0.6, speedOscA: 0, pulseDv: 0, rampIn: 0, // v2.16.5：匀速（用户要求，5 s 内的减速看不出来）
   initAdapt: DEFAULTS.initAdapt, nTrials: DEFAULTS.nTrials, flightFix: DEFAULTS.flightFix }; // 后三项：把 v2.15–2.16.3 预设改掉的流程参数还原
 document.getElementById('btnEnhanced').onclick = () => { Object.assign(P, ENHANCED); P.speed = +speedToMatchCzuba().toFixed(1); saveParams(); buildForm(); updateStatus(); };
 document.getElementById('btnMatch').onclick = () => { P.speed = +speedToMatchCzuba().toFixed(1); saveParams(); buildForm(); updateStatus(); };
