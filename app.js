@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.13.1';
+const VERSION = '2.15.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -18,6 +18,7 @@ const G4 = ['致晕飞行', 'Nauseogenic flight', 'Vol nauséogène'];
 const G5 = ['场景', 'Scene', 'Scène'];
 const G6 = ['Czuba 模式（Czuba et al., 2011）', 'Czuba mode (Czuba et al., 2011)', 'Mode Czuba (Czuba et al., 2011)'];
 const G7 = ['后效测试（MAE）', 'MAE test', 'Test de l’effet consécutif'];
+const G8 = ['全视野光流 dots（v2.15，与飞行匹配）', 'Full-field flow dots (v2.15, matched to the flight)', 'Points de flux plein champ (v2.15, assortis au vol)'];
 const SCHEMA = [
   ['pid', ['被试 ID', 'Participant ID', 'ID du participant'], 'P01', 'text', '', G1],
   ['session', ['第几次 session', 'Session no.', 'N° de session'], 1, 'int', ['从 1 开始', 'Starts at 1', 'Commence à 1'], G1],
@@ -26,8 +27,9 @@ const SCHEMA = [
      'Approaching:靠近 dots|Approaching dots|Points qui s’approchent', 'Receding:远离 dots|Receding dots|Points qui s’éloignent'],
     ['每次 session 手动选择', 'Chosen manually for each session', 'Choisie manuellement à chaque session'], G1],
   ['adapter', ['适应刺激类型', 'Adapter type', 'Type de stimulus d’adaptation'], 'paper',
-    ['paper:原论文 dots|Paper dots|Points de l’article', 'czuba:Czuba 2011 复刻|Czuba 2011 replication|Réplication de Czuba 2011'],
-    ['Czuba：双眼分视立体镜，只有视差变化', 'Czuba: dichoptic stereogram, disparity change only', 'Czuba : stéréogramme dichoptique, variation de disparité uniquement'], G1],
+    ['paper:原论文 dots|Paper dots|Points de l’article', 'czuba:Czuba 2011 复刻|Czuba 2011 replication|Réplication de Czuba 2011', 'flow:全视野光流 dots（与飞行匹配）|Full-field flow dots (matched to flight)|Points de flux plein champ (assortis au vol)'],
+    ['Czuba：双眼分视立体镜，只有视差变化。光流 dots：密集 3D 点云，速度 = 飞行速度，全部深度线索，覆盖周边视野', 'Czuba: dichoptic stereogram, disparity change only. Flow dots: dense 3D cloud at flight speed, all depth cues, covers the periphery', 'Czuba : stéréogramme dichoptique, disparité seule. Flux : nuage 3D dense à la vitesse du vol, tous les indices, périphérie couverte'], G1],
+  ['initAdapt', ['初始长适应 (s)', 'Initial long adaptation (s)', 'Adaptation initiale longue (s)'], 0, 'num', ['只加在第 1 个 trial 的适应前（之后每个 trial 是 top-up）；0 = 不加', 'Added before the first trial’s adaptation only (later trials are top-ups); 0 = none', 'Ajoutée seulement avant le 1er essai (les suivants sont des rappels) ; 0 = aucune'], G1],
   ['nTrials', ['Trial 数', 'Number of trials', 'Nombre d’essais'], 5, 'int', ['5 × 5 s = 25 s 飞行（论文为 60 s，即 12 个）', '5 × 5 s = 25 s of flight (the paper used 60 s, i.e. 12)', '5 × 5 s = 25 s de vol (l’article : 60 s, soit 12)'], G1],
   ['stopFms', ['停止阈值 FMS ≥', 'Stop threshold FMS ≥', 'Seuil d’arrêt FMS ≥'], 15, 'int', ['达到即结束 session', 'Session ends when reached', 'La session s’arrête une fois atteint'], G1],
   ['maeProbes', ['MAE 检验 trial 数', 'MAE probe trials', 'Essais de sondage de l’effet consécutif'], 0, 'int', ['主 trial 后；0 = 不做', 'After the main trials; 0 = none', 'Après les essais principaux ; 0 = aucun'], G1],
@@ -99,6 +101,14 @@ const SCHEMA = [
   ['czCenter', ['中央噪声半径 (°)', 'Central noise radius (°)', 'Rayon du bruit central (°)'], 0.75, 'num', '', G6],
   ['czSurround', ['外围噪声起点 (°)', 'Surround noise starts at (°)', 'Début du bruit périphérique (°)'], 31.8, 'num', ['Czuba 原文 9.8°', 'Paper: 9.8°', 'Article : 9,8°'], G6],
   ['czBox', ['注视方框边长 (°)', 'Fixation square size (°)', 'Côté du carré de fixation (°)'], 0.5, 'num', ['含 nonius 线', 'With nonius lines', 'Avec lignes de nonius'], G6],
+
+  ['flowN', ['点数', 'Number of dots', 'Nombre de points'], 1500, 'int', '', G8],
+  ['flowRIn', ['离视线最近 (m)', 'Min. distance from line of sight (m)', 'Distance min. à l’axe du regard (m)'], 0.7, 'num', ['圆柱内径，留出注视十字', 'Inner radius of the cylinder, keeps the fixation clear', 'Rayon interne du cylindre'], G8],
+  ['flowROut', ['离视线最远 (m)', 'Max. distance from line of sight (m)', 'Distance max. à l’axe du regard (m)'], 4, 'num', ['圆柱外径（隧道半径附近）', 'Outer radius (about the tunnel radius)', 'Rayon externe (≈ rayon du tunnel)'], G8],
+  ['flowLen', ['前方深度 (m)', 'Depth ahead (m)', 'Profondeur devant (m)'], 40, 'num', ['点从 -深度 到身后 2 m', 'Dots span from −depth to 2 m behind', 'De −profondeur à 2 m derrière'], G8],
+  ['flowSize', ['点直径 (m)', 'Dot diameter (m)', 'Diamètre des points (m)'], 0.06, 'num', ['物理大小固定 → 有 looming', 'Fixed physical size → looming cue', 'Taille physique fixe → indice de looming'], G8],
+  ['flowSpeed', ['点速度 (m/s)', 'Dot speed (m/s)', 'Vitesse des points (m/s)'], 0, 'num', ['0 = 等于飞行基础速度', '0 = same as the base flight speed', '0 = vitesse de base du vol'], G8],
+  ['flowGateN', ['每 N 帧显示 1 帧', 'Show 1 of every N frames', 'Afficher 1 image sur N'], 1, 'int', ['1 = 连续（运动能量最强）', '1 = continuous (strongest motion signal)', '1 = continu'], G8],
 
   ['mtBlock', ['测试组', 'Block', 'Bloc'], 'baseline',
     ['baseline:无适应基线|Baseline (no adaptation)|Ligne de base (sans adaptation)', 'Approaching:靠近适应|Toward adaptation|Adaptation au rapprochement', 'Receding:远离适应|Away adaptation|Adaptation à l’éloignement'],
@@ -705,6 +715,58 @@ function updateDots(dt, frameNo) {
   dots.t += dt;
 }
 
+// ------------------------------------------------------------------ 全视野光流 dots（v2.15）
+// 密集 3D 点云，分布在视线周围的圆柱壳里（和飞行隧道覆盖同一片视野），以飞行速度靠近 / 远离。
+// 物理大小固定，所以同时有 looming、双眼视差和单眼光流三种线索；默认连续显示（不隔帧）。
+const flow = { active: false, mesh: null, n: 0, pos: null, mode: 'Static', group: new THREE.Group() };
+scene.add(flow.group);
+function buildFlow() {
+  if (flow.mesh) { flow.group.remove(flow.mesh); flow.mesh.geometry.dispose(); }
+  const n = Math.max(1, P.flowN); flow.n = n;
+  flow.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), n);
+  flow.mesh.frustumCulled = false; flow.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  flow.pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) flow.mesh.setColorAt(i, new THREE.Color(0, 0, 0));
+  flow.mesh.visible = false; flow.group.add(flow.mesh);
+}
+const FLOW_BEHIND = 2;
+function flowPlaceXY(i) { // 圆柱壳截面内面积均匀
+  const a = Math.random() * TAU, r = Math.sqrt(P.flowRIn ** 2 + Math.random() * (P.flowROut ** 2 - P.flowRIn ** 2));
+  flow.pos[i * 3] = Math.cos(a) * r; flow.pos[i * 3 + 1] = Math.sin(a) * r;
+}
+function startFlow(mode) {
+  if (!flow.mesh || flow.n !== Math.max(1, P.flowN)) buildFlow();
+  flow.mode = mode; flow.active = true;
+  const head = headWorld();
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(rig.quaternion); fwd.y = 0;
+  if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
+  fwd.normalize();
+  flow.group.position.copy(head.pos);
+  flow.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), fwd);
+  for (let i = 0; i < flow.n; i++) { flowPlaceXY(i); flow.pos[i * 3 + 2] = FLOW_BEHIND - Math.random() * (P.flowLen + FLOW_BEHIND); }
+  updateFlow(0, 0);
+}
+function stopFlow() { flow.active = false; if (flow.mesh) flow.mesh.visible = false; }
+function updateFlow(dt, frameNo) {
+  if (!flow.active) return;
+  const v = (P.flowSpeed > 0 ? P.flowSpeed : P.speed) * (flow.mode === 'Approaching' ? 1 : flow.mode === 'Receding' ? -1 : 0);
+  const zFar = -P.flowLen, span = P.flowLen + FLOW_BEHIND;
+  for (let i = 0; i < flow.n; i++) {
+    const k = i * 3;
+    let z = flow.pos[k + 2] + v * dt;
+    if (z > FLOW_BEHIND) { z -= span; flowPlaceXY(i); } else if (z < zFar) { z += span; flowPlaceXY(i); }
+    flow.pos[k + 2] = z;
+    // 远处淡入（避免在远端突然出现），近处满亮度
+    const g = THREE.MathUtils.clamp((z - zFar) / (0.25 * P.flowLen), 0, 1) * 0.85;
+    const sc = g > 0.002 ? P.flowSize : 0;
+    _dm.compose(_dv.set(flow.pos[k], flow.pos[k + 1], z), _dq, _ds.set(sc, sc, sc));
+    flow.mesh.setMatrixAt(i, _dm);
+    flow.mesh.setColorAt(i, _dc.setRGB(g, g, g, THREE.SRGBColorSpace));
+  }
+  flow.mesh.instanceMatrix.needsUpdate = true; flow.mesh.instanceColor.needsUpdate = true;
+  flow.mesh.visible = (frameNo % Math.max(1, P.flowGateN)) === 0;
+}
+
 // 注视点
 const fixation = new THREE.Group();
 {
@@ -912,6 +974,7 @@ renderer.setAnimationLoop((time) => {
   if (state.running && input.stopReq) { input.stopReq = false; requestAbort('participant_button'); }
   if (flight.active) updateFlight(dt);
   updateDots(dt, state.frame);
+  updateFlow(dt, state.frame);
   czUpdate(dt);
   if (state.desktop && !renderer.xr.isPresenting) {
     // 桌面模式：鼠标拖动转头
@@ -1334,17 +1397,18 @@ function mtNullingSummary() {
 // ------------------------------------------------------------------ 实验流程
 function showScene(on) { world.visible = on; }
 
-async function runAdapter(cond) {
+async function runAdapter(cond, dur = P.adaptDur) {
   if (P.adapter === 'czuba') {
     if (cond === 'NoAdapt') czStart('fix');
     else czStart('adapt', { dir: cond === 'Approaching' ? 1 : cond === 'Receding' ? -1 : 0 });
-    await waitSec(P.adaptDur); czStop(); return;
+    await waitSec(dur); czStop(); return;
   }
-  if (cond === 'NoAdapt') { showFixation(true); await waitSec(P.adaptDur); showFixation(false); return; }
-  startDots(cond === 'Approaching' ? 'Approaching' : cond === 'Receding' ? 'Receding' : 'Static');
+  if (cond === 'NoAdapt') { showFixation(true); await waitSec(dur); showFixation(false); return; }
+  const mode = cond === 'Approaching' ? 'Approaching' : cond === 'Receding' ? 'Receding' : 'Static';
+  if (P.adapter === 'flow') startFlow(mode); else startDots(mode);
   if (P.fixAll) showFixation(true);
-  await waitSec(P.adaptDur);
-  stopDots(); showFixation(false);
+  await waitSec(dur);
+  stopDots(); stopFlow(); showFixation(false);
 }
 
 async function runFlight(seg) {
@@ -1441,8 +1505,9 @@ async function runSession() {
 
     const seg = (trial - 1) % segStarts.length;
     placeRigAtSegment(seg); // 让适应刺激的方向 = 接下来的飞行方向
-    setPhase('adapt'); rec.t_adapt = nowS().toFixed(4);
-    await runAdapter(cond); rec.t_adapt_end = nowS().toFixed(4); if (state.aborted) break;
+    setPhase(trial === 1 && P.initAdapt > 0 ? 'adapt_initial' : 'adapt'); rec.t_adapt = nowS().toFixed(4);
+    rec.adapt_dur = P.adaptDur + (trial === 1 ? Math.max(0, P.initAdapt) : 0); // v2.15：第 1 个 trial 前加初始长适应
+    await runAdapter(cond, rec.adapt_dur); rec.t_adapt_end = nowS().toFixed(4); if (state.aborted) break;
 
     setPhase('flight'); rec.t_flight = nowS().toFixed(4); rec.segment = seg;
     await runFlight(seg); rec.t_flight_end = nowS().toFixed(4); rec.flight_dist_m = flight.s.toFixed(2);
@@ -1466,7 +1531,10 @@ async function runSession() {
       state.trial = 1000 + i;
       setPhase('mae_blank'); placeRigAtSegment(0); await waitSec(P.preBlank);
       setPhase('mae_adapt'); const tA = nowS(); await runAdapter(cond);
-      setPhase('mae_test'); const tT = nowS(); startDots('Static'); if (P.fixAll) showFixation(true); await waitSec(P.maeTestDur); stopDots(); showFixation(false);
+      setPhase('mae_test'); const tT = nowS();
+      if (P.adapter === 'czuba') czStart('test', { coh: 0 }); else if (P.adapter === 'flow') startFlow('Static'); else startDots('Static'); // v2.15：测试点和适应刺激同一种
+      if (P.fixAll && P.adapter !== 'czuba') showFixation(true);
+      await waitSec(P.maeTestDur); stopDots(); stopFlow(); czStop(); showFixation(false);
       setPhase('mae_response');
       const probeOpts = [L3('靠近', 'Approaching', 'Se rapprochent'), L3('不动', 'Not moving', 'Immobiles'), L3('远离', 'Receding', 'S’éloignent')];
       const c = await askChoice(L3('静止的点看起来在…', 'The static dots appear to be…', 'Les points immobiles semblent…'), probeOpts);
@@ -1560,7 +1628,7 @@ function updateStatus() {
     `\n${L3(`本次 session 条件：${condName(c)}（被试 ${P.pid}，第 ${P.session} 次）`, `This session: ${condName(c)} (participant ${P.pid}, session ${P.session})`, `Cette session : ${condName(c)} (participant ${P.pid}, session ${P.session})`)}` +
     (c === 'NoAdapt' ? '\n' + L3('注意：这个条件没有 dots，适应阶段只显示注视十字。想看 dots 请用「预览 dots」。', 'Note: this condition has no dots, only the fixation cross. Use “Preview dots” to see the dots.', 'Remarque : cette condition n’a pas de points, seulement la croix de fixation. Utilisez « Aperçu des points » pour voir les points.') : '');
 }
-async function prepare() { saveParams(); buildWorld(); buildDots(); czBuild(); }
+async function prepare() { saveParams(); buildWorld(); buildDots(); buildFlow(); czBuild(); }
 
 async function enterVR(fn) {
   await prepare();
@@ -1588,6 +1656,10 @@ document.getElementById('btnDesk').onclick = () => checkBeforeSession() && enter
 document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(runPreview) : enterDesktop(runPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 document.getElementById('btnMae').onclick = () => (initAudio(), 0) || (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
+// v2.15 增强方案：更强、更“前后向”的致晕飞行 + 与飞行匹配的全视野光流适应 + 初始长适应。数值是推测，需要 pilot 调
+const ENHANCED = { adapter: 'flow', initAdapt: 30, nTrials: 12, speed: 18, speedOscA: 0.5, speedOscF: 0.2, pulseDv: 12, pulseTimes: '1,2.5,4',
+  pulseW: 0.4, rollA: 20, yawA: 12, swayA: 0.35, tunnelR: 2.2, bend: 8, rampIn: 0 };
+document.getElementById('btnEnhanced').onclick = () => { Object.assign(P, ENHANCED); saveParams(); buildForm(); updateStatus(); };
 document.getElementById('btnReset').onclick = () => { P = { ...DEFAULTS }; saveParams(); buildForm(); updateStatus(); };
 
 // ------------------------------------------------------------------ 整页语言切换（中文 / English / Français）
@@ -1604,6 +1676,7 @@ const UI = {
   btnMae: ['后效测试', 'MAE test', 'Test de l’effet consécutif'],
   btnPreview: ['只预览 5 s 飞行', 'Preview the 5-s flight', 'Aperçu du vol de 5 s'],
   btnReset: ['恢复默认参数', 'Reset to defaults', 'Paramètres par défaut'],
+  btnEnhanced: ['应用增强方案（更晕 + 更强 MAE）', 'Apply enhanced preset (sicker + stronger MAE)', 'Appliquer le préréglage renforcé'],
   results: ['本次结果', 'Session results', 'Résultats de la session'],
   dlTrials: ['下载 trials.csv', 'Download trials.csv', 'Télécharger trials.csv'],
   dlFrames: ['下载 frames.csv', 'Download frames.csv', 'Télécharger frames.csv'],
