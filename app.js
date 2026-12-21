@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.16.5';
+const VERSION = '2.17.0';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -1690,12 +1690,15 @@ document.getElementById('btnDesk').onclick = () => checkBeforeSession() && enter
 document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(runPreview) : enterDesktop(runPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 document.getElementById('btnMae').onclick = () => (initAudio(), 0) || (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
-// v2.16.4：增强方案只改隧道和飞行速度，实验流程（trial 数、适应时长、初始适应、注视点）全部保持默认（用户要求）。
-// 隧道 0.6 m、速度按匹配公式 ≈ 5.2 m/s，使隧道在 Czuba 环形区的双眼深度运动 = czSpeed；匀速前进（无速度振荡、无加速脉冲）
-const ENHANCED = { tunnelR: 0.6, speedOscA: 0, pulseDv: 0, rampIn: 0, // v2.16.5：匀速（用户要求，5 s 内的减速看不出来）
-  initAdapt: DEFAULTS.initAdapt, nTrials: DEFAULTS.nTrials, flightFix: DEFAULTS.flightFix }; // 后三项：把 v2.15–2.16.3 预设改掉的流程参数还原
-document.getElementById('btnEnhanced').onclick = () => { Object.assign(P, ENHANCED); P.speed = +speedToMatchCzuba().toFixed(1); saveParams(); buildForm(); updateStatus(); };
-document.getElementById('btnMatch').onclick = () => { P.speed = +speedToMatchCzuba().toFixed(1); saveParams(); buildForm(); updateStatus(); };
+// v2.17.0：用户选定——隧道和飞行全部恢复最初（v2.13）默认，只适度加强前后向变速（MAE 能作用的成分）；
+// 实验流程参数（trial 数、适应时长、初始适应、飞行注视点）也还原为默认。v2.16 的“速度匹配”方案已放弃（匹配 3°/s 必然带来 60°/s 以上的光流，且匀速更不晕）。
+const FLIGHT_GROUPS = [G4[1], G5[1]];
+const ENHANCED_OVERRIDES = { speed: 15, speedOscA: 0.5, pulseDv: 12 };
+document.getElementById('btnEnhanced').onclick = () => {
+  for (const sc of SCHEMA) if (FLIGHT_GROUPS.includes(sc[5][1])) P[sc[0]] = DEFAULTS[sc[0]];
+  for (const k of ['initAdapt', 'nTrials', 'adaptDur', 'flightDur', 'flightFix']) P[k] = DEFAULTS[k];
+  Object.assign(P, ENHANCED_OVERRIDES); saveParams(); buildForm(); updateStatus();
+};
 document.getElementById('btnReset').onclick = () => { P = { ...DEFAULTS }; saveParams(); buildForm(); updateStatus(); };
 
 // ------------------------------------------------------------------ 整页语言切换（中文 / English / Français）
@@ -1712,8 +1715,7 @@ const UI = {
   btnMae: ['后效测试', 'MAE test', 'Test de l’effet consécutif'],
   btnPreview: ['只预览 5 s 飞行', 'Preview the 5-s flight', 'Aperçu du vol de 5 s'],
   btnReset: ['恢复默认参数', 'Reset to defaults', 'Paramètres par défaut'],
-  btnEnhanced: ['应用增强隧道（只改隧道和速度）', 'Apply enhanced tunnel (tunnel and speed only)', 'Appliquer le préréglage renforcé'],
-  btnMatch: ['隧道速度匹配 Czuba 速度', 'Match tunnel speed to Czuba speed', 'Assortir la vitesse du tunnel'],
+  btnEnhanced: ['应用增强变速（最初隧道 + 更强前后变速）', 'Apply stronger speed changes (original tunnel)', 'Appliquer le préréglage renforcé'],
   results: ['本次结果', 'Session results', 'Résultats de la session'],
   dlTrials: ['下载 trials.csv', 'Download trials.csv', 'Télécharger trials.csv'],
   dlFrames: ['下载 frames.csv', 'Download frames.csv', 'Télécharger frames.csv'],
