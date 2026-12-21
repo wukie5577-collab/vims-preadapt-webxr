@@ -2,7 +2,7 @@
 // Trial: blank -> adapt (dots / fixation) -> nauseogenic flight -> FMS rating -> ITI
 import * as THREE from 'three';
 
-const VERSION = '2.16.1';
+const VERSION = '2.16.2';
 
 // ------------------------------------------------------------------ 参数
 // [key, label, default, type, help, group]；文字为 [中文, English, Français]，选项为 'value:中文|English|Français'
@@ -573,7 +573,7 @@ function buildWorld() {
     const a = rnd() * Math.PI * 2, r = P.tunnelR * (0.55 + 0.35 * rnd());
     p.addScaledVector(side, Math.cos(a) * r).addScaledVector(up2, Math.sin(a) * r);
     q.setFromEuler(new THREE.Euler(rnd() * 6, rnd() * 6, rnd() * 6));
-    const s = 0.6 + rnd() * 1.2;
+    const s = (0.6 + rnd() * 1.2) * Math.min(1, P.tunnelR / 3); // v2.16.2：窄隧道里方块按半径缩小，不挡视线
     m.compose(p, q, new THREE.Vector3(s, s, s));
     boxes.setMatrixAt(i, m); boxes.setColorAt(i, col.setHSL(rnd(), 0.8, 0.55));
   }
@@ -1691,9 +1691,9 @@ document.getElementById('btnPreview').onclick = () => (xrSupported ? enterVR(run
 document.getElementById('btnDots').onclick = () => (xrSupported ? enterVR(runDotsPreview) : enterDesktop(runDotsPreview)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 document.getElementById('btnMae').onclick = () => (initAudio(), 0) || (xrSupported ? enterVR(runMaeTest) : enterDesktop(runMaeTest)).catch(e => { statusEl.textContent = L3('失败：', 'Failed: ', 'Échec : ') + e.message; });
 // v2.15 增强方案：更强、更“前后向”的致晕飞行 + 与飞行匹配的全视野光流适应 + 初始长适应。数值是推测，需要 pilot 调
-// v2.16.1：保持 Czuba 适应和已验证的 3°/s（用户选定）；隧道变窄到 1.5 m，速度按匹配公式算（≈33 m/s）；
+// v2.16.2：保持 Czuba 适应和已验证的 3°/s（用户选定）；33 m/s 用户觉得太快 → 隧道再窄到 0.8 m，匹配速度 ≈ 9.3 m/s（比原来的 12 还慢）；
 // 晕动来源偏向前后向（0.2 Hz 速度振荡 + 加减速脉冲），旋转不加大；飞行时显示中央注视点
-const ENHANCED = { adapter: 'czuba', czSpeed: 3, initAdapt: 30, nTrials: 12, tunnelR: 1.5, speedOscA: 0.5, speedOscF: 0.2, pulseDv: 10, pulseTimes: '1,2.5,4',
+const ENHANCED = { adapter: 'czuba', czSpeed: 3, initAdapt: 30, nTrials: 12, tunnelR: 0.8, speedOscA: 0.5, speedOscF: 0.2, pulseDv: 5, pulseTimes: '1,2.5,4',
   pulseW: 0.4, rampIn: 0, flightFix: true };
 document.getElementById('btnEnhanced').onclick = () => { Object.assign(P, ENHANCED); P.speed = +speedToMatchCzuba().toFixed(1); saveParams(); buildForm(); updateStatus(); };
 document.getElementById('btnMatch').onclick = () => { P.speed = +speedToMatchCzuba().toFixed(1); saveParams(); buildForm(); updateStatus(); };
